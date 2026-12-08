@@ -1,0 +1,1989 @@
+---
+title: 'Analysis snapshot: Visible chytrid signs in Wet Tropics amphibians'
+subtitle: 'Management recommendations for Queensland Parks and Wildlife'
+author: 'Gemma Monique Freeman, SID: 49479557'
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    df_print: paged
+    self_contained: true
+  pdf_document:
+    toc: true
+lang: "en-AU"
+---
+
+<style>
+
+/* Headings and captions */
+.main-container h2 { color: #20382b; border-bottom: 3px solid #35b779; padding-bottom: 0.25rem; margin-top: 2.5rem; }
+.main-container h3 { color: #1a7248; }
+.main-container h4 { color: #444444; }
+p.caption, figcaption { color: #555555; font-size: 0.9em; line-height: 1.5; }
+img { max-width: 100%; height: auto; }
+
+/* Species gallery */
+.frog-gallery { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
+.frog-gallery figure { margin: 0; flex: 1 1 220px; max-width: 300px; }
+.frog-gallery img { width: 100%; aspect-ratio: 1/1; object-fit: cover; object-position: 60% 40%; border-radius: 6px; }
+
+/* Tables: every table gets the same look */
+.main-container table { width: 100%; border-collapse: collapse; margin: 1.2rem 0 1.8rem; font-size: 0.92em; line-height: 1.5; }
+.main-container table caption { caption-side: top; text-align: left; color: #333; padding-bottom: 0.7rem; }
+.main-container table th { background-color: #edf3ef; color: #20382b; text-align: left; border-bottom: 2px solid #789482; }
+.main-container table th, .main-container table td { padding: 0.75rem; vertical-align: top; }
+.main-container table td { border-bottom: 1px solid #dce3de; }
+.main-container table tbody tr:nth-child(even) { background-color: #f7f9f7; }
+
+/* Accordion */
+details { margin: 0.6rem 0; }
+summary { cursor: pointer; padding: 0.3rem 0; }
+
+</style>
+
+```{r analysis, echo=FALSE, results='hide', fig.show='hide', message=FALSE, warning=FALSE} 
+# ==============================================================================
+# Course:       [CONS7008] Sampling Design & Analysis in Conservation Science
+# Assignment:   Scientific webpage to inform National Park management
+# Purpose:      Document the analysis workflow behind an R Markdown science 
+#               communications webpage in a standalone, reproducible document 
+#               - from raw data, to model evaluation, to final graphical figures.
+#               This analysis examines previously collected data from Queensland
+#               Parks and Wildlife Service (QPWS) on recorded Amphibians with visible chytrid signs of 
+#               chytrid fungus in three species of amphibian during one summer
+#               in Queensland's Wet Tropics Bioregion. It forms the foundation
+#               of the accompanying R Markdown webpage, which together aims to 
+#               provide clear, evidence-based, management recommendations to QPWS on 
+#               managing chytrid in the national parks of the Wet Tropics.
+#
+# Caveat:       Amphibians with visible chytrid signs are not laboratory-confirmed infections.
+#
+# Author name:  Gemma Monique Freeman
+# Student ID:   49479557
+# Date:         2026-11-19
+# ==============================================================================
+
+## ------------------------------------------------------------
+## 1. PACKAGES & SETTINGS
+## ------------------------------------------------------------
+
+# 1.1 Install packages
+
+# Remove # and run manually to install packages required
+# install.packages("ggplot2")
+# install.packages("dplyr")
+# install.packages("tidyverse")
+# install.packages("patchwork")
+# install.packages("here")
+# install.packages("knitr")
+# install.packages("broom")
+# install.packages("DHARMa")
+# install.packages("emmeans")
+# install.packages("performance")
+# install.packages("sjPlot")
+# install.packages("glmmTMB")
+# install.packages("ggeffects")
+# install.packages("ggtext")
+# install.packages("viridis")
+# install.packages("ggimage")
+
+# 1.2 Load packages:
+library(ggplot2)
+library(dplyr)
+library(tidyverse)
+library(patchwork)
+library(DHARMa)
+library(emmeans)
+library(performance)
+library(glmmTMB)
+library(ggeffects)
+library(ggtext)
+library(viridis)
+library(patchwork) 
+library(ggimage)
+  
+
+## ------------------------------------------------------------
+## 2. IMPORT RAW DATA, MERGE & VALIDATE
+## ------------------------------------------------------------
+
+# 2.1 Import raw data --------------------
+chytrid_amphibian_data <- read.csv("data/chytrid_amphibian_data.csv")
+national_park_data <- read.csv("data/national_park_data.csv")
+
+## 2.1.1 Check imported raw data --------------------
+names(chytrid_amphibian_data)        ## Check variables (column headings)
+head(chytrid_amphibian_data, n = 5)  ## Check the first 5 rows of the data
+tail(chytrid_amphibian_data, n = 5)  ## Check the last 5 rows of the data
+dim(chytrid_amphibian_data)          ## Check number of rows and columns
+
+names(national_park_data)            ## Check variables (column headings)
+head(national_park_data, n = 5)      ## Check the first 5 rows of the data
+tail(national_park_data, n = 5)      ## Check the last 5 rows of the data
+dim(national_park_data)              ## Check number of rows and columns
+
+## 2.1.2 Check table contains all 225 records --------------------
+stopifnot(
+  !anyNA(chytrid_amphibian_data$NP),
+  !anyNA(national_park_data$NP),
+  !anyDuplicated(national_park_data$NP),
+  all(chytrid_amphibian_data$NP %in% national_park_data$NP)
+)
+
+# 2.2 Merge raw datasets by National Park --------------------
+merged_chytrid_data <- merge(
+    chytrid_amphibian_data, 
+    national_park_data, 
+    by = "NP"
+)
+
+# 2.2.1 Check merge has not lost or multiplied records.
+stopifnot(
+  nrow(merged_chytrid_data) ==
+    nrow(chytrid_amphibian_data)
+)
+
+# 2.2.2 Check merged data --------------------
+names(merged_chytrid_data)              # Check variables (column headings)
+head(merged_chytrid_data, n = 5)        # Check the first 5 rows of the data
+tail(merged_chytrid_data, n = 5)        # Check the last 5 rows of the data
+dim(merged_chytrid_data)                # Check number of rows and columns
+sum(duplicated(merged_chytrid_data))    # Check duplicate rows
+colSums(is.na(merged_chytrid_data))     # Check missing values per column
+str(merged_chytrid_data)                # Check data types
+summary(merged_chytrid_data)            # Check unusual values
+unique(merged_chytrid_data$species)     # Check unique species
+subset(merged_chytrid_data, n_infected < 0 | n_frogs_sampled < 0) ## Check negative counts
+subset(merged_chytrid_data, n_infected > n_frogs_sampled) ## Check impossible counts
+# result: 0 rows
+# [1] NP                creek_id                track_density        pop_density           
+# [5] species           n_frogs_sampled         n_infected           VPD                   
+# [9] NP_area_1000_ha   visit_rate_1000_per_yr  frog_spp_richness    plant_spp_richness    
+# [13] infected_prop    infection_percent       n_uninfected         creek_uid             
+# [17] Species_name          
+
+range(merged_chytrid_data$n_frogs_sampled)  # expected 9–45.
+table(merged_chytrid_data$species)          #  expected 75 each.
+nrow(merged_chytrid_data)                   # expected 225
+range(merged_chytrid_data$n_frogs_sampled)      # expected 9-45
+
+
+# 2.2.3 Optional export of merged data --------------------
+# Remove hashtags below to save the data as a CSV:
+# write.csv(merged_chytrid_data, file = "merged_chytrid_data.csv", row.names = FALSE)
+
+
+## ------------------------------------------------------------
+## 3. PREPARE RESPONSE, GROUPS & SPECIES LABELS
+## ------------------------------------------------------------
+
+# 3.1 Proportional data analysis --------------------
+
+# 3.1.1 Validate counts before calculating proportions --------------------
+stopifnot(
+  !anyNA(merged_chytrid_data$n_infected),
+  !anyNA(merged_chytrid_data$n_frogs_sampled),
+  all(merged_chytrid_data$n_infected >= 0),
+  all(merged_chytrid_data$n_frogs_sampled > 0),
+  all(merged_chytrid_data$n_infected <=
+      merged_chytrid_data$n_frogs_sampled),
+  all(merged_chytrid_data$n_infected ==
+      floor(merged_chytrid_data$n_infected)
+  ),
+  all(merged_chytrid_data$n_frogs_sampled ==
+      floor(merged_chytrid_data$n_frogs_sampled)
+  )
+)
+
+# 3.1.2 Calculate a proportion variable WITH Amphibians with visible chytrid signs -------------------- 
+# Descriptive representation of the response variable.
+# Model will use WITH- (infected) and WITHOUT- (uninfected) signs together.
+# Adapted from 'Practical 8.2 An example with proportion data'
+# infected = individuals with visible chytrid signs (not laboratory-confirmed).
+merged_chytrid_data$infected_prop <-
+  merged_chytrid_data$n_infected /
+  merged_chytrid_data$n_frogs_sampled
+
+# 3.1.3 Calculate the observed % WITH individuals with visible chytrid signs --------------------
+# For descriptive figures only, not model responses.
+merged_chytrid_data$infection_percent <-
+  merged_chytrid_data$infected_prop * 100
+
+# 3.1.4 Calculate the number WITHOUT individuals with visible chytrid signs --------------------
+# uninfected = individuals examined WITHOUT individuals with visible chytrid signs (not lab-confirmed).
+merged_chytrid_data$n_uninfected <-
+  merged_chytrid_data$n_frogs_sampled -
+  merged_chytrid_data$n_infected
+
+# 3.2 Prepare grouping variables
+merged_chytrid_data <- merged_chytrid_data %>%
+  mutate(
+    NP = factor(NP),
+    species = factor(
+      species,
+      levels = c(
+        "Litoria rheocola", 
+        "Litoria nannotis", 
+        "Rhinella marina")
+    ),
+    creek_uid = interaction(NP, creek_id, drop = TRUE)
+  )
+
+# 3.3 Common-name labels for figures, same order as species --------------------
+# Species retained as the scientific-name variable for model formulas.
+# Ordered by highest prevalance
+merged_chytrid_data$Species_name <- factor(
+  merged_chytrid_data$species,
+      levels = c(
+        "Litoria rheocola",
+        "Litoria nannotis",
+        "Rhinella marina"
+   ),
+      labels = c(
+        "Common mistfrog",
+        "Waterfall frog",
+        "Cane toad"
+  )
+)
+
+stopifnot(
+  !anyNA(merged_chytrid_data$species),
+  !anyNA(merged_chytrid_data$Species_name)
+)
+
+# 3.4 Inspect the prepared variables --------------------
+head(merged_chytrid_data)
+str(merged_chytrid_data)
+summary(merged_chytrid_data$infected_prop)
+summary(merged_chytrid_data$infection_percent)
+summary(merged_chytrid_data$n_uninfected)
+hist(merged_chytrid_data$infection_percent)   # how infection is spread across observations
+
+# 3.5 Check categories & record counts --------------------
+# Check scientific and common names correspond correctly
+table(
+  merged_chytrid_data$species,
+  merged_chytrid_data$Species_name)
+
+stopifnot(
+  all(merged_chytrid_data$Species_name[merged_chytrid_data$species == "Litoria nannotis"] == "Waterfall frog"),
+  all(merged_chytrid_data$Species_name[merged_chytrid_data$species == "Litoria rheocola"] == "Common mistfrog"),
+  all(merged_chytrid_data$Species_name[merged_chytrid_data$species == "Rhinella marina"] == "Cane toad")
+)
+
+# Correct labels: 75 records per species pairing.
+
+# 3.6 Check counts
+table(merged_chytrid_data$NP)        # Expected: 15 per NP (5 creeks × 3 species)
+table(merged_chytrid_data$species)   # Expected: 75 per species (15 NPs x 5 creeks)
+table(merged_chytrid_data$creek_uid) # Expected: 3 records per creek (1 per species)
+
+stopifnot(
+  nlevels(merged_chytrid_data$NP) == 15,
+  nlevels(merged_chytrid_data$creek_uid) == 75,
+  all(table(merged_chytrid_data$species) == 75),
+  all(table(merged_chytrid_data$creek_uid) == 3)
+)
+
+# 3.7 Display creek records - expect 75 creeks across 3 records
+table(table(merged_chytrid_data$creek_uid))
+
+# 3.8 Check duplication
+stopifnot(
+  !anyDuplicated(
+    merged_chytrid_data[,c("NP", "creek_id", "species")]
+  )
+)
+
+# 3.9 Pairs plot all data ---------------------------
+pairs_all_data <- merged_chytrid_data
+
+with(
+  pairs_all_data,
+  pairs(
+      infection_percent ~
+      VPD +
+      visit_rate_1000_per_yr +
+      track_density +
+      pop_density +
+      plant_spp_richness +
+      frog_spp_richness,
+    upper.panel = panel.smooth
+  ))
+
+
+## ------------------------------------------------------------
+## 4. EXPLORATION: OBSERVED SPECIES COMPARISON
+## ------------------------------------------------------------
+# Draws on Practical 6 pairs plots.
+
+# NB: Response and species labels were prepared in Section 3.
+
+# 4.1 Decision tree preparation --------------------------- 
+
+# DT1 response:
+# counts with and without individuals with visible chytrid signs -> cbind(n_infected, n_uninfected)
+
+# DT2 predictors:
+# species (categorical); 
+# VPD, visitation, track density, focal-species density (continuous)
+
+# DT3 structure:
+# 225 records in 75 creeks in 15 parks
+# -> park and creek random intercepts
+
+# Baseline: predictor slopes are shared among species on the log-odds scale.
+
+
+# 4.2.1 Creek level predictor check ---------------------------
+creek_predictors <- merged_chytrid_data %>%
+  distinct(NP, creek_uid, VPD, visit_rate_1000_per_yr, track_density)
+nrow(creek_predictors)    # expected 75
+
+stopifnot(nrow(creek_predictors) == 75)
+stopifnot(all(
+    tapply(
+      merged_chytrid_data$VPD, 
+      merged_chytrid_data$NP, 
+      function(x) length(unique(x))) == 1))
+
+stopifnot(nrow(creek_predictors) == 75)
+stopifnot(all(
+  tapply(
+    merged_chytrid_data$visit_rate_1000_per_yr, 
+    merged_chytrid_data$NP, 
+    function(x) length(unique(x))) == 1))
+
+# 4.2.2 Park level predictor check ---------------------------
+with(national_park_data, 
+     pairs(~ 
+       VPD + 
+       visit_rate_1000_per_yr, 
+       upper.panel = panel.smooth)
+)     # wide scatter: VPD 0.7-2.6 kPa; visitation 0.5-15 1000/pa
+# cluster at about 8 thousand visitors. 
+
+cor(national_park_data$VPD, 
+    national_park_data$visit_rate_1000_per_yr)
+
+# 4.3 Park level summary ---------------------------
+park_summary <- merged_chytrid_data %>%
+  group_by(NP) %>%
+  summarise(
+    individuals_examined = sum(n_frogs_sampled),
+    individuals_with_signs = sum(n_infected),
+    pooled_percent_with_signs = 100 * sum(n_infected) / sum(n_frogs_sampled),
+    .groups = "drop")
+print(park_summary)
+
+# 4.4 Species-level descriptive summary ---------------------------
+species_summary <- merged_chytrid_data %>%
+  group_by(species, Species_name) %>%
+  summarise(
+    number_of_samples = n(),
+    individuals_examined = sum(n_frogs_sampled),
+    individuals_with_signs = sum(n_infected),
+    pooled_percent_with_signs =
+      100 * sum(n_infected) / sum(n_frogs_sampled),
+    median_sample_percent = median(infection_percent),
+    .groups = "drop"
+  )
+
+print(species_summary, width = Inf)
+
+# Pooled percentage weights sample individuals examined.
+# Median sample percentage describes the species–creek samples.
+
+
+# 4.5 Species specific pairs plots ---------------------------
+
+# 4.5.1. Litoria rheocola ---------------------------
+rheocola_data <- subset(
+  merged_chytrid_data,
+  species == "Litoria rheocola")
+
+with(
+  rheocola_data,
+  pairs(
+    infection_percent ~
+      VPD +
+      visit_rate_1000_per_yr +
+      track_density +
+      pop_density +
+      plant_spp_richness,
+    upper.panel = panel.smooth
+  ))
+
+# 4.5.2 Litoria nannotis - all ---------------------------
+nannotis_data <- subset(
+  merged_chytrid_data,
+  species == "Litoria nannotis")
+
+with(
+  nannotis_data,
+  pairs(
+    infection_percent ~
+      VPD +
+      visit_rate_1000_per_yr +
+      track_density +
+      pop_density +
+      plant_spp_richness,
+    upper.panel = panel.smooth
+  ))      # are plant richness & visitation confounded?
+
+# 4.5.3. Rhinella marina ---------------------------
+toad_data <- subset(
+  merged_chytrid_data,
+  species == "Rhinella marina")
+
+with(
+  toad_data,
+  pairs(
+    infection_percent ~
+      VPD +
+      visit_rate_1000_per_yr +
+      track_density +
+      pop_density +
+      plant_spp_richness +
+      frog_spp_richness,
+    upper.panel = panel.smooth
+  ))
+
+
+## ------------------------------------------------------------
+## 5. ANALYSIS DESIGN TO DECISION TREE MODEL EVALUATION
+## ------------------------------------------------------------
+
+# Analysis foundation questions:
+# Q1. Does the probability of showing individuals with visible chytrid signs differ among the three sampled species under comparable modelled conditions?
+# Q2. Does the association between VPD and the probability of showing visible chytrid signs differ among species?
+# Q3. Does the association between annual park visitation and the probability of visible chytrid signs differ among species?
+
+# Response: n_infected (Amphibians with visible chytrid signs) out of n_frogs_sampled; 
+# modelled as cbind(n_infected, n_uninfected).
+
+# Predictor variables modelled: species, track_density, pop_density, VPD, visit_rate_1000_per_yr, 
+# Predictor variables explored: NP_area_1000_ha, frog_spp_richness, plant_spp_richness
+# Binomial denominator: n_frogs_sampled
+
+# Data structure:
+# ~ 15 national parks (NPs), each with one value of the park-level predictors.
+# ~ 5 creeks per park: 75 creeks.
+# ~ 3 species sampled per creek: 225 observations.
+# ~ 1 row represents 1 species–creek sample: 1 observation.
+# ~ 9-45 examined individuals per species, per creek.
+
+# Modelling:
+# ~ Multiple predictors estimate adjusted associations.
+# ~ Random intercepts represent park and shared-creek grouping.
+# ~ The response uses counts with and without Amphibians with visible chytrid signs.
+# ~ Species interactions allow the focal slopes to differ.
+
+
+
+## --------------------------------------------------------------------
+## 6. MODEL EVALUATION LADDER: RESPONSE FAMILY & STRUCTURE SELECTION 
+## --------------------------------------------------------------------
+# Draws on Practicals 6 to 8 and Dwyer's Decision Tree.
+#
+# MODEL EVALUATION
+#
+# 1. Multiple regression principle (Prac 6):
+# several predictors fitted together to estimate adjusted associations.
+#
+# 2. Mixed-effects principle (Prac 7):
+# random intercepts for park (NP) + creek (creek_uid) as observations are grouped.
+#
+# 3. Generalised model principle (Prac 8):
+# cbind(signs, no signs) response with a logit link.
+# The beta-binomial family allows extra-binomial variation.
+#
+# 4. Interactions (Prac 6): # species-specific VPD and visitation slopes.
+#
+# 5. Plotting from a GLMM (Prac 9): predictions and confidence intervals in Section 10.
+
+
+# 6.1. intercept-only binomial GLM (no predictors, no structure)
+M1_binomial_glm <- glm(cbind(n_infected, n_uninfected) 
+          ~ 1,
+          family = binomial(link = "logit"), 
+          data = merged_chytrid_data)
+
+res_M1_binomial_glm <- simulateResiduals(
+          fittedModel = M1_binomial_glm, 
+          n = 1000, 
+          seed = 123)
+
+testDispersion(res_M1_binomial_glm)
+
+# dispersion = 7.1996, p-value < 2.2e-16    
+# High overdispersion
+
+
+# 6.2. Add the fixed predictors (but still no structure)
+M2_binomial_glm_predictors <- glm(cbind(n_infected, n_uninfected) 
+          ~ VPD + 
+          visit_rate_1000_per_yr +
+          track_density + 
+          pop_density + 
+          species,
+          family = binomial(link = "logit"), 
+          data = merged_chytrid_data)
+
+res_M2_binomial_glm_predictors <- simulateResiduals(
+          fittedModel = M2_binomial_glm_predictors, 
+          n = 1000, 
+          seed = 123)
+
+testDispersion(res_M2_binomial_glm_predictors)
+
+# dispersion = 2.8996, p-value < 2.2e-16    
+# Predictors improve fit substantially, but the model remains overdispersed.
+
+# 6.3. Add structure (park and creek-within-park) with binomial family
+# Draws on Practical 8
+# Examine baseline predictors & structure, to evaluate binomial response family.
+M3_binomial_glmTMB_structure <- glmmTMB(cbind(n_infected, n_uninfected) 
+            ~ VPD + 
+            visit_rate_1000_per_yr +
+            track_density + 
+            pop_density + 
+            species + 
+            (1 | NP) + 
+            (1 | creek_uid),
+            family = binomial(link = "logit"), 
+            data = merged_chytrid_data)
+
+res_M3_binomial_glmTMB_structure <- simulateResiduals(
+            fittedModel = M3_binomial_glmTMB_structure, 
+            n = 1000, 
+            seed = 123)
+
+testDispersion(res_M3_binomial_glmTMB_structure)
+
+# dispersion = 1.5381, p-value < 2.2e-16
+# Structure helps a lot, but still overdispersed.
+
+
+# 6.4. Overdispersed, so beta-binomial without structure
+M4_bb_glmTMB <- glmmTMB(cbind(n_infected, n_uninfected) 
+            ~ VPD + 
+            visit_rate_1000_per_yr +
+            track_density + 
+            pop_density + 
+            species,
+            family = betabinomial(link = "logit"), 
+            data = merged_chytrid_data)
+
+res_M4_bb_glmTMB <- simulateResiduals(
+            fittedModel = M4_bb_glmTMB, 
+            n = 1000, 
+            seed = 123)
+
+testDispersion(res_M4_bb_glmTMB)
+
+# dispersion = 0.93672, p-value = 0.618             
+# Overdispersion fixed
+
+
+# 6.5. Baseline beta-binomial GLMM combined with park & creek random intercepts (structure)
+M5_bb_glmTMB_structure <- glmmTMB(
+    cbind(n_infected, n_uninfected) ~ 
+      VPD + 
+      visit_rate_1000_per_yr +
+      track_density + 
+      pop_density + 
+      species + 
+      (1 | NP) + 
+      (1 | creek_uid),
+      family = betabinomial(link = "logit"), 
+      data = merged_chytrid_data)
+
+
+# 6.5.1 Inspect baseline beta-binomial GLMM estimates --------------------------
+summary(M5_bb_glmTMB_structure)
+
+
+# 6.5.2 Inspect numerical fitting information ----------------------------------
+M5_bb_glmTMB_structure$fit$convergence
+M5_bb_glmTMB_structure$fit$message
+M5_bb_glmTMB_structure$sdr$pdHess
+
+
+# 6.5.3 Inspect residuals and dispersion ----------------------------------
+res_M5_bb_glmTMB_structure <- simulateResiduals(
+            fittedModel = M5_bb_glmTMB_structure, 
+            n = 1000, 
+            seed = 123)
+
+testDispersion(res_M5_bb_glmTMB_structure)
+
+# dispersion = 0.96025, p-value = 0.764
+# Dispersion acceptable; park and creek structure now matches the sampling design
+
+
+# 6.5.4. Akaike Information Criterion (AIC) comparison of the candidate models
+AIC(M1_binomial_glm,
+    M2_binomial_glm_predictors,
+    M3_binomial_glmTMB_structure, 
+    M4_bb_glmTMB,
+    M5_bb_glmTMB_structure)
+
+#                               df      AIC
+# M1_binomial_glm               1     2903.462
+# M2_binomial_glm_predictors    7     2423.421
+# M3_binomial_glmTMB_structure  9     1802.136
+# M4_bb_glmTMB                  8     1045.666
+# M5_bb_glmTMB_structure       10     1041.155
+
+# Decision: use M5. 
+# The beta-binomial family fixes overdispersion (M3 vs M4/M5). 
+# Park and creek random intercepts are retained because the design is hierarchical, 
+# despite improving AIC by only about 4.5 over M4.
+
+
+# 6.5.5 Predictor overlap
+performance::check_collinearity(M5_bb_glmTMB_structure)
+
+
+# 6.5.6 Residual plot
+plot(res_M5_bb_glmTMB_structure, quantreg = FALSE)
+# no sig deviation, over or under-dispersion,  outliers: model is adequate."
+
+# 6.5.7 Wald 95% CIs for fixed effects (log odds ratio)
+confint(M5_bb_glmTMB_structure, 
+        parm = "beta_", 
+        component = "cond", 
+        method = "wald")
+
+
+## -------------------------------------------------------------------------
+## 7. SPECIES-INTERACTION MODELS: DO SLOPES DIFFER PER SPECIES?
+## -------------------------------------------------------------------------
+# Draws on Practical 5 and 6.
+
+# Purpose: 
+# Test whether the VPD and visitation associations differ among species (Q2, Q3).
+
+# 7.1 Allow the VPD slope to differ among species ------------------------------
+# update() = starts from an existing fitted model, then refits with a 
+# specified formula change.
+
+# Two-way interactions: VPD-by-species
+M6_vpd_species <- update(
+  M5_bb_glmTMB_structure,
+  . ~ . + VPD:species)
+
+# Residual diagnostics (DHARMa)
+res_M6_vpd_species <- DHARMa::simulateResiduals(
+  M6_vpd_species, 
+  n = 1000, 
+  seed = 123)
+
+plot(res_M6_vpd_species, quantreg = FALSE)
+
+
+# 7.2 Allow the visitation slope to differ among species -----------------------
+# Two-way interactions: visitation-by-species
+M7_visit_species <- update(
+  M5_bb_glmTMB_structure,
+  . ~ . + visit_rate_1000_per_yr:species)
+
+
+# Residual diagnostics (DHARMa)
+res_M7_visit_species <- DHARMa::simulateResiduals(
+  M7_visit_species, 
+  n = 1000, 
+  seed = 123)
+
+plot(res_M7_visit_species, quantreg = FALSE)
+
+# 7.3 Allow both focal slopes to differ among species --------------------------
+# VPD-by-species and visitation-by-species.
+# No VPD-by-visitation or three-way interaction is fitted.
+
+M8_vpd_visit_species <- update(
+  M6_vpd_species,
+  . ~ . + visit_rate_1000_per_yr:species)
+
+
+# 7.4 Numerical fitting checks
+M6_vpd_species$fit$convergence;       M6_vpd_species$sdr$pdHess
+M7_visit_species$fit$convergence;     M7_visit_species$sdr$pdHess
+M8_vpd_visit_species$fit$convergence; M8_vpd_visit_species$sdr$pdHess
+M8_vpd_visit_species$fit$message
+
+
+# 7.5 AIC comparison of the four structures
+AIC(M5_bb_glmTMB_structure, M6_vpd_species, M7_visit_species, M8_vpd_visit_species)
+
+#                         df      AIC
+# M5_bb_glmTMB_structure 10   1041.155
+# M6_vpd_species         12   1029.500
+# M7_visit_species       12   1030.176
+# M8_vpd_visit_species   14   1008.438  
+
+
+# 7.6 Likelihood ratio tests of interaction blocks (each adds 2 slopes, df = 2)
+anova(M5_bb_glmTMB_structure, M6_vpd_species)   # VPD x species, alone
+anova(M5_bb_glmTMB_structure, M7_visit_species) # visitation x species, alone
+anova(M7_visit_species, M8_vpd_visit_species)   # Q2 null hypothesis test: VPD x species given visitation x species (Q2)
+anova(M6_vpd_species, M8_vpd_visit_species)     # Q3 null hypothesis test: visitation x species given VPD x species (Q3)
+
+# LRT results (each interaction block adds 2 species-specific slopes, df = 2):
+#
+# VPD x species, alone (M5 vs M6):        chi-sq(2) = 15.66, p = 0.0004
+# Visitation x species, alone (M5 vs M7): chi-sq(2) = 14.98, p = 0.0006
+#
+# Each interaction given the other:
+# Q2: VPD x species (M7 vs M8):           chi-sq(2) = 25.74, p < 0.0001
+# Q3: Visitation x species (M6 vs M8):    chi-sq(2) = 25.06, p < 0.0001
+#
+# Q2 and Q3: the VPD and visitation associations differ among species.
+# AIC supports M8 (1008.4) over M7 (1030.2), M6 (1029.5) and M5 (1041.2).
+# LRTs show the slopes differ somewhere among the three species,
+# not which species differ. Pairwise contrasts (Section 9) show that.
+
+summary(M8_vpd_visit_species)
+
+# Decision: M8 as the final model; lowest AIC and both interaction blocks supported by the LRTs.
+
+
+
+## ------------------------------------------------------------
+## 8. FINAL-MODEL DIAGNOSTICS
+## ------------------------------------------------------------
+# Draws on Practicals 5, 6 and 8
+
+# 8.1 Predictor overlap
+performance::check_collinearity(M8_vpd_visit_species)
+
+
+# 8.2 Wald 95% CIs for fixed effects
+confint(M8_vpd_visit_species, 
+        parm = "beta_", 
+        component = "cond", 
+        method = "wald")
+
+
+# 8.3 Residual diagnostics (DHARMa)
+res_M8_vpd_visit_species <- DHARMa::simulateResiduals(
+      M8_vpd_visit_species, 
+      n = 1000, 
+      seed = 123)
+
+plot(res_M8_vpd_visit_species, quantreg = FALSE)
+
+DHARMa::testDispersion(res_M8_vpd_visit_species)
+# dispersion = 1.0297, p = 0.72: no evidence of over- or underdispersion.
+
+DHARMa::testUniformity(res_M8_vpd_visit_species)
+# KS D = 0.0671, p = 0.2624: no departure from uniformity detected.
+
+
+# 8.4 Residuals by species
+DHARMa::plotResiduals(res_M8_vpd_visit_species, form = merged_chytrid_data$species)
+DHARMa::testCategorical(res_M8_vpd_visit_species, catPred = merged_chytrid_data$species)
+# Within-species uniformity (unadjusted p): mistfrog 0.5566,
+# waterfall frog 0.6112, cane toad 0.8073.
+# Residual variance among species: Levene's F = 0.354, p = 0.7022.
+
+
+# 8.5 Residuals against each numerical predictor -------------
+DHARMa::plotResiduals(
+  res_M8_vpd_visit_species,
+  form = merged_chytrid_data$VPD)
+
+DHARMa::plotResiduals(
+  res_M8_vpd_visit_species,
+  form = merged_chytrid_data$visit_rate_1000_per_yr)
+
+DHARMa::plotResiduals(
+  res_M8_vpd_visit_species,
+  form = merged_chytrid_data$track_density)
+
+DHARMa::plotResiduals(
+  res_M8_vpd_visit_species,
+  form = merged_chytrid_data$pop_density)
+
+
+## ------------------------------------------------------------
+## 9. SLOPES & CONTRASTS
+## ------------------------------------------------------------
+# Slopes are on the log-odds scale: per 1 kPa (VPD) and per 1,000 visitors/year.
+# Other covariates are held at their means (emtrends default).
+
+# 9.1 VPD slopes per species ---------------------------------------
+# Estimate the association between VPD & visible chytrid signs per species.
+vpd_slopes <- emmeans::emtrends(
+    object = M8_vpd_visit_species, 
+    specs = ~ species, 
+    var = "VPD")
+
+print(vpd_slopes)       # Display estimated slopes
+print(confint(object = vpd_slopes, level = 0.95))
+
+
+# 9.2 VPD slope comparisons per species (Tukey test within this set)
+# Tukey adjustment accounts for pairwise comparisons
+vpd_slope_contrasts <- pairs(
+      x = vpd_slopes, 
+      adjust = "tukey")
+
+# Display differences, 95% confidence intervals and adjusted tests
+print(summary(
+    object = vpd_slope_contrasts, 
+    infer = c(TRUE, TRUE), 
+    level = 0.95, 
+    adjust = "tukey"))
+
+
+# 9.3 Visitation slopes per species
+visit_slopes <- emmeans::emtrends(
+      object = M8_vpd_visit_species, 
+      specs = ~ species, 
+      var = "visit_rate_1000_per_yr")
+
+print(visit_slopes)
+print(confint(object = visit_slopes, level = 0.95))
+
+
+# 9.4 Visitation slope comparisons per species (Tukey test within this set)
+visit_slope_contrasts <- pairs(
+      x = visit_slopes, 
+      adjust = "tukey")
+
+# Display differences, 95% confidence intervals and adjusted tests
+print(summary(
+      object = visit_slope_contrasts, 
+      infer = c(TRUE, TRUE), 
+      level = 0.95, 
+      adjust = "tukey"))
+
+
+## ------------------------------------------------------------
+## 10. MODEL-BASED PREDICTIONS & FINAL FIGURES
+## ------------------------------------------------------------
+
+# 10.1 Prediction values (covariates held constant)
+final_data <- model.frame(M8_vpd_visit_species)
+
+# covariates (continuous independent variables or predictors)
+prediction_values <- c(
+  VPD = mean(final_data$VPD),
+  visit_rate_1000_per_yr =
+    mean(final_data$visit_rate_1000_per_yr),
+  track_density = mean(final_data$track_density),
+  pop_density = mean(final_data$pop_density)
+)   
+
+prediction_table <- data.frame(
+  Variable = c("VPD", "Visitation (per 1,000 visitors/yr)", "Track density", "Focal-species density"),
+  Value = round(unname(prediction_values), 3),
+  Units = c("kPa", "thousand visitors/year", "km/km²", "individuals/100 m"),
+  Held_constant_in = c("Visitation figure", "VPD figure", "Both figures", "Both figures")
+)
+
+knitr::kable(prediction_table, caption = "Covariate values held constant in the prediction figures")
+
+# Numerical predictors held at their means (table above); park & creek random effects set to 0.
+# Confidence intervals describe the estimated mean response,
+# not variation among individual future observations.
+# Predictions are probabilities, shown as percentages in the final figures.
+# They are not averages integrated over the random-effect distributions.
+
+
+# 10.2 Predictions (park and creek random effects set to 0 - 'typical creek')
+pred_vpd_smooth <- ggeffects::predict_response(
+  M8_vpd_visit_species,
+  terms = c("VPD [all]", "species"),
+  margin = "mean_reference",
+  type = "fixed",
+  condition = prediction_values[c("visit_rate_1000_per_yr", "track_density", "pop_density")],
+  ci_level = 0.95
+)
+
+pred_visit_smooth <- ggeffects::predict_response(
+  M8_vpd_visit_species,
+  terms = c("visit_rate_1000_per_yr [all]", "species"),
+  margin = "mean_reference",
+  type = "fixed",
+  condition = prediction_values[c("VPD", "track_density", "pop_density")],
+  ci_level = 0.95
+)
+
+print(pred_vpd_smooth, n = Inf)
+print(pred_visit_smooth, n = Inf)
+
+
+# 10.3 Q1: adjusted species probabilities (covariates at their means)
+# holds other predictors at their means, with random effects at zero. 
+species_emm <- emmeans::emmeans(
+    object = M8_vpd_visit_species, 
+    specs = ~ species, 
+    type = "response")
+
+print(species_emm)
+print(pairs(species_emm, adjust = "tukey"))
+
+
+## ------------------------------------------------------------
+## 11. FIGURE PLOTTING
+## ------------------------------------------------------------
+
+# 11.0 Universal settings
+figure_font <- "sans"
+
+figure_theme <- theme_classic(base_size = 12, base_family = figure_font) +
+  theme(
+    axis.text         = element_text(colour = "grey20"),
+    strip.background  = element_blank(),
+    strip.text        = ggtext::element_markdown(size = 11, colour = "grey20",
+                                                 lineheight = 1.1),
+    plot.tag          = element_text(face = "bold", size = 14, colour = "grey20"),
+    plot.margin       = margin(t = 15, r = 10, b = 5, l = 15),
+    legend.position   = "bottom")
+
+y_percent <- list(
+  scale_y_continuous(breaks = seq(0, 100, 25),
+                     expand = expansion(mult = c(0, 0))),
+  coord_cartesian(ylim = c(0, 100)),
+  guides(y = guide_axis(cap = "upper")))
+
+theme_set(figure_theme)
+
+panel_labels <- c(
+  "Litoria rheocola" = "Common mistfrog<br>(<i>Litoria rheocola</i>)",
+  "Litoria nannotis" = "Waterfall frog<br>(<i>Litoria nannotis</i>)",
+  "Rhinella marina"  = "Cane toad<br>(<i>Rhinella marina</i>)")
+
+species_colours <- c(
+  "Common mistfrog" = "#440154", 
+  "Waterfall frog" = "#31688e", 
+  "Cane toad" = "#35b779")
+
+prediction_colours <- setNames(unname(species_colours), names(panel_labels))
+
+merged_chytrid_data$species <- factor(
+  merged_chytrid_data$species, levels = names(panel_labels))
+
+# Observed data: one pooled % per park per species
+park_species_signs <- merged_chytrid_data %>%
+  group_by(NP, species) %>%
+  summarise(
+    VPD = first(VPD),
+    visit_rate_1000_per_yr = first(visit_rate_1000_per_yr),
+    pooled_percent = 100 * sum(n_infected) / sum(n_frogs_sampled),
+    .groups = "drop") 
+
+stopifnot(nrow(park_species_signs) == 45)   # 15 parks x 3 species``
+
+# -----------------------------------------------------------------
+
+# 11.1 BOXPLOT OF VISIBLE CHYTRID SIGNS BY SPECIES
+# Q1. Does the probability of showing visible chytrid signs differ among the three sampled species under comparable modelled conditions?
+  
+# Working caption:
+# Observed percentages of sampled amphibians with visible chytrid
+# signs across 75 creeks for each species. Each point represents
+# one species–creek sample. Boxes show the median and interquartile
+# range; whiskers extend to the most extreme observations within
+# 1.5 times the interquartile range. Points are displaced
+# horizontally to reduce overlap, without changing their
+# percentage values. These are descriptive observations, not
+# adjusted model predictions or laboratory-confirmed infections.
+
+box_stats <- merged_chytrid_data %>%
+  group_by(Species_name) %>%
+  summarise(q1  = quantile(infection_percent, 0.25),
+            med = median(infection_percent),
+            q3  = quantile(infection_percent, 0.75),
+            mean = mean(infection_percent),
+            .groups = "drop")
+
+first_box <- box_stats[box_stats$Species_name == "Common mistfrog", ]
+
+quartile_labels <- data.frame(
+  Species_name = "Common mistfrog",
+  y     = c(first_box$q3, first_box$med, first_box$q1, first_box$mean),
+  label = c("Q3 (75%)", "Median", "Q1 (25%)", "Mean"))
+
+p_box_species_signs <- ggplot(
+  merged_chytrid_data,
+  aes(x = Species_name,
+      y = infection_percent,
+      colour = Species_name,
+      fill = Species_name)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.15, width = 0.55,
+               colour = "grey20", linewidth = 0.8) +
+  geom_jitter(position = position_jitter(width = 0.12, height = 0, seed = 123),
+              alpha = 0.65, size = 2.4) +
+  stat_summary(fun = mean, geom = "point", shape = 23, size = 4.5,
+               fill = "white", colour = "grey20") +
+  geom_text(data = box_stats[box_stats$Species_name != "Common mistfrog", ],
+            aes(x = Species_name, y = med, label = paste0(round(med), "%")),
+            nudge_x = 0.35, size = 3.5, colour = "grey20", inherit.aes = FALSE) +
+  geom_text(data = quartile_labels,
+            aes(x = Species_name, y = y, label = label),
+            nudge_x = 0.3, hjust = 0, size = 3.5, colour = "grey20",
+            inherit.aes = FALSE) +
+  annotate("text", x = 1:3, y = 104, label = "n = 75", size = 4) +
+  scale_fill_manual(values = species_colours, guide = "none") +
+  scale_colour_manual(values = species_colours, guide = "none") +
+  scale_x_discrete(labels = c("Common mistfrog<br>(<i>Litoria rheocola</i>)",
+                              "Waterfall frog<br>(<i>Litoria nannotis</i>)",
+                              "Cane toad<br>(<i>Rhinella marina</i>)"),
+                   limits = c("Common mistfrog", "Waterfall frog", "Cane toad"),
+                   expand = expansion(add = 0.5)) +
+  scale_y_continuous(breaks = seq(0, 100, 20),
+                     expand = expansion(add = c(1.5, 0))) +
+  coord_cartesian(ylim = c(0, 106)) +
+  labs(x = NULL, y = "Amphibians with visible chytrid signs (%)") +
+  guides(y = guide_axis(cap = "upper")) +
+  theme(legend.position = "none",
+        axis.text.x = ggtext::element_markdown(size = 11, lineheight = 1.1))
+
+
+
+# View
+print(p_box_species_signs)
+# Diamond = mean of creek percentages; Boxes = median and interquartile range.. 
+
+# Save
+dir.create("output/figures", recursive = TRUE, showWarnings = FALSE)
+ggsave("output/figures/fig_box-species-signs.png",
+       plot = p_box_species_signs,
+       width = 7, height = 5, dpi = 300)
+
+# -----------------------------------------------------------------
+# 11.2 Q1 ADJUSTED SPECIES PROBABILITIES & CONTRASTS
+
+# Adjusted probability per species
+species_emm_df <- as.data.frame(species_emm)
+
+q1_table <- data.frame(
+  Species = c("Common mistfrog", "Waterfall frog", "Cane toad")[
+    match(species_emm_df$species, levels(merged_chytrid_data$species))],
+  `Adjusted probability (%)` = round(100 * species_emm_df$prob, 1),
+  `95% CI (%)` = paste0(round(100 * species_emm_df$asymp.LCL, 1), " to ",
+                        round(100 * species_emm_df$asymp.UCL, 1)),
+  check.names = FALSE)
+
+knitr::kable(q1_table,
+             caption = "Model-adjusted probability of visible chytrid signs for each species, with other predictors held at their means and random effects set to zero.")
+
+# Pairwise comparisons
+contrast_df <- as.data.frame(summary(pairs(species_emm, adjust = "tukey"), infer = TRUE))
+names(contrast_df)    # check the column names before the next step
+
+q1_contrasts <- data.frame(
+  Comparison = contrast_df$contrast,
+  `Odds ratio` = round(contrast_df$odds.ratio, 2),
+  `95% CI` = paste0(round(contrast_df$asymp.LCL, 2), " to ", round(contrast_df$asymp.UCL, 2)),
+  `Adjusted p` = format.pval(contrast_df$p.value, digits = 2, eps = 0.001),
+  check.names = FALSE)
+
+knitr::kable(q1_contrasts,
+             caption = "Pairwise species comparisons (odds ratios, Tukey-adjusted).")
+
+# -----------------------------------------------------------------
+
+# 11.3 MAIN FINDINGS: PREDICTIONS + OBSERVED POINTS (VPD & VISITATION)
+# Draws on Practical 9
+
+# 11.3.1 Transform predictions into data frames
+pred_vpd_df <- as.data.frame(pred_vpd_smooth) %>% mutate(
+  species = factor(as.character(group),
+                   levels = levels(merged_chytrid_data$species)))
+
+pred_visit_df <- as.data.frame(pred_visit_smooth) %>% mutate(
+  species = factor(as.character(group),
+                   levels = levels(merged_chytrid_data$species)))
+
+# 11.3.2 Create VPD plot
+p_vpd_pred <- ggplot() +
+  
+  # faint points: every species-creek sample --> raw samples
+  geom_point(data = merged_chytrid_data,
+             aes(x = VPD, y = infection_percent, colour = species),
+             alpha = 0.25, size = 1.4) +
+  
+  # shaded band: 95% confidence interval of the mean --> prediction
+  geom_ribbon(data = pred_vpd_df,
+              aes(x = x, ymin = conf.low * 100, ymax = conf.high * 100, fill = species),
+              alpha = 0.25, colour = NA) +
+  
+  # fitted line (probability x 100 = percent) --> prediction
+  geom_line(data = pred_vpd_df,
+            aes(x = x, y = predicted * 100, colour = species),
+            linewidth = 1.1) +
+  
+  # solid points: pooled percentage per park --> overall % of total counts
+  geom_point(data = park_species_signs,
+             aes(x = VPD, y = pooled_percent, fill = species),
+             shape = 21, colour = "grey20", size = 2.8) +
+  facet_wrap(~ species, nrow = 1, labeller = labeller(species = panel_labels)) +
+  scale_colour_manual(values = prediction_colours) +
+  scale_fill_manual(values = prediction_colours) +
+  y_percent + 
+  labs(x = "Vapour pressure deficit (kPa)",
+       y = "Individuals with visible chytrid signs (%)") +
+  theme(legend.position = "none")
+
+# 11.3.3 Create visitation plot
+p_visit_pred <- ggplot() +
+  geom_point(data = merged_chytrid_data,
+             aes(x = visit_rate_1000_per_yr, y = infection_percent, colour = species),
+             alpha = 0.25, size = 1.4) +
+  geom_ribbon(data = pred_visit_df,
+              aes(x = x, ymin = conf.low * 100, ymax = conf.high * 100, fill = species),
+              alpha = 0.25, colour = NA) +
+  geom_line(data = pred_visit_df,
+            aes(x = x, y = predicted * 100, colour = species),
+            linewidth = 1.1) +
+  geom_point(data = park_species_signs,
+             aes(x = visit_rate_1000_per_yr, y = pooled_percent, fill = species),
+             shape = 21, colour = "grey20", size = 2.8) +
+  facet_wrap(~ species, nrow = 1, labeller = labeller(species = panel_labels)) +
+  scale_colour_manual(values = prediction_colours) +
+  scale_fill_manual(values = prediction_colours) +
+  y_percent + 
+  labs(x = "Visitation (per 1,000 visitors/yr)",
+       y = "Amphibians with visible chytrid signs (%)") +
+  theme(legend.position = "none")
+
+# 11.3.4 Combine and save
+p_pred_combined <- (p_vpd_pred / p_visit_pred) +
+  plot_annotation(
+    tag_levels = "A",
+    caption = paste(
+      "**Faint points**: individual creek samples; **outlined points**: pooled percentage per park;",
+      "**line**: model prediction; **shaded band** = 95% confidence interval.",
+      sep = "\n"),
+    theme = theme(
+      plot.caption = ggtext::element_markdown(hjust = 0, colour = "grey20", size = 10),
+      plot.tag = element_text(face = "bold", size = 14, colour = "grey20")))
+    
+print(p_pred_combined)
+
+ggsave("output/figures/fig_predictions-combined.png", plot = p_pred_combined,
+       width = 11, height = 8, dpi = 300)
+
+# -----------------------------------------------------------------
+
+# 11.4 COMBINED PREDICTION MODEL: VPD, visitation, track density, pop density
+
+# Shared slopes: track density
+pred_track_smooth <- ggeffects::predict_response(
+  M8_vpd_visit_species,
+  terms = c("track_density [1.7:12.4 by = 0.2]", "species"),
+  margin = "mean_reference", type = "fixed",
+  condition = prediction_values[c("VPD", "visit_rate_1000_per_yr", "pop_density")],
+  ci_level = 0.95)
+
+# Shared slopes: focal-species density
+pred_dens_smooth <- ggeffects::predict_response(
+  M8_vpd_visit_species,
+  terms = c("pop_density [1:17.8 by = 0.2]", "species"),
+  margin = "mean_reference", type = "fixed",
+  condition = prediction_values[c("VPD", "visit_rate_1000_per_yr", "track_density")],
+  ci_level = 0.95)
+
+# Data frames: species column + panel code
+final_vpd <- as.data.frame(pred_vpd_smooth)
+final_vpd$species <- as.character(final_vpd$group)
+final_vpd$panel   <- "p1"
+
+final_visit <- as.data.frame(pred_visit_smooth)
+final_visit$species <- as.character(final_visit$group)
+final_visit$panel   <- "p2"
+
+final_track <- as.data.frame(pred_track_smooth)
+final_track$species <- as.character(final_track$group)
+final_track$panel   <- "p3"
+
+final_dens <- as.data.frame(pred_dens_smooth)
+final_dens$species <- as.character(final_dens$group)
+final_dens$panel   <- "p4"
+
+# Keep species within observed Population density range
+dens_range <- merged_chytrid_data %>%
+  group_by(species) %>%
+  summarise(min_x = min(pop_density), max_x = max(pop_density), .groups = "drop")
+dens_range$species <- as.character(dens_range$species)
+
+final_dens <- final_dens %>%
+  left_join(dens_range, by = "species") %>%
+  filter(x >= min_x, x <= max_x) %>%
+  select(-min_x, -max_x)
+
+# Combine
+all_predictions <- bind_rows(final_vpd, final_visit, final_track, final_dens) %>%
+  select(x, predicted, conf.low, conf.high, species, panel)
+
+# Panel names and letters
+panel_names <- c(p1 = "Vapour pressure deficit (kPa)",
+                 p2 = "Visitation (per 1,000 visitors/yr)",
+                 p3 = "Track density (km/km²)",
+                 p4 = "Focal-species density (individuals per 100 m)")
+
+panel_letters <- data.frame(panel  = c("p1", "p2", "p3", "p4"),
+                            letter = c("A", "B", "C", "D"))
+
+# Legend order and labels
+species_order  <- c("Litoria rheocola", "Litoria nannotis", "Rhinella marina")
+species_labels <- expression(
+  "Common mistfrog (" * italic(Litoria~rheocola) * ")",
+  "Waterfall frog (" * italic(Litoria~nannotis) * ")",
+  "Cane toad (" * italic(Rhinella~marina) * ")")
+
+# Final figure
+p_combined_pred_final <- ggplot(all_predictions,
+                                aes(x = x, y = predicted * 100, colour = species, fill = species)) +
+  geom_ribbon(aes(ymin = conf.low * 100, ymax = conf.high * 100),
+              alpha = 0.15, colour = NA, show.legend = FALSE) +
+  geom_line(linewidth = 0.8) +
+  geom_text(data = panel_letters, aes(x = -Inf, y = Inf, label = letter),
+            hjust = -0.8, vjust = 1.4, fontface = "bold", family = figure_font,
+            size = 6, colour = "grey20", inherit.aes = FALSE) +
+  facet_wrap(~ panel, nrow = 2, scales = "free_x", strip.position = "bottom",
+             axes = "all_y", labeller = as_labeller(panel_names)) +
+  scale_colour_manual(name = "Species", values = prediction_colours,
+                      limits = species_order, breaks = species_order,
+                      labels = species_labels, drop = FALSE) +
+  scale_fill_manual(values = prediction_colours, limits = species_order, guide = "none") +
+  scale_x_continuous(breaks = scales::breaks_pretty(n = 4),
+                     expand = expansion(mult = c(0.03, 0.03))) +
+  y_percent +
+  labs(x = NULL, y = "Predicted visible chytrid signs (%)") +
+  guides(colour = guide_legend(nrow = 1, direction = "horizontal")) +
+  figure_theme +
+  theme(strip.placement = "outside")
+
+# 11.6.9 View and save
+print(p_combined_pred_final)
+
+ggsave("output/figures/fig_combined-final-predictions.png", 
+       plot = p_combined_pred_final,
+       width = 12, height = 8, dpi = 300)
+
+# -----------------------------------------------------------------
+
+# 11.5 SLOPES PLOT: SUMMARY OF SPECIES DIFFERENCE
+
+# VPD slopes table
+vpd_ci <- as.data.frame(confint(vpd_slopes, level = 0.95))
+
+vpd_table <- data.frame(
+  species   = vpd_ci$species,
+  slope     = vpd_ci$VPD.trend,
+  lower     = vpd_ci$asymp.LCL,
+  upper     = vpd_ci$asymp.UCL,
+  predictor = "VPD (per 1 kPa)")
+
+# Visitation slopes table
+visit_ci <- as.data.frame(confint(visit_slopes, level = 0.95))
+
+visit_table <- data.frame(
+  species   = visit_ci$species,
+  slope     = visit_ci$visit_rate_1000_per_yr.trend,
+  lower     = visit_ci$asymp.LCL,
+  upper     = visit_ci$asymp.UCL,
+  predictor = "Visitation (per 1,000 visitors/yr)")
+
+# Join
+slopes_all <- rbind(vpd_table, visit_table)
+
+# Plot VPD + visitation slopes
+p_slopes <- ggplot(slopes_all, aes(x = slope, y = species, colour = species)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_pointrange(aes(xmin = lower, xmax = upper), size = 0.7) +
+  facet_wrap(~ predictor, scales = "free_x") +
+  scale_colour_manual(values = prediction_colours, guide = "none") +
+  scale_y_discrete(limits = rev,
+                   labels = c("Litoria rheocola" = "Common mistfrog",
+                              "Litoria nannotis" = "Waterfall frog",
+                              "Rhinella marina" = "Cane toad")) +
+  labs(x = "Slope (log-odds)", y = NULL)
+
+print(p_slopes)
+
+# Save
+dir.create("output/figures", recursive = TRUE, showWarnings = FALSE)
+ggsave("output/figures/p_slopes.png", plot = p_slopes,
+       width = 7, height = 5, dpi = 300)
+
+## ------------------------------------------------------------
+## 12. SYNTHESIS, LIMITATIONS & MANAGEMENT IMPLICATIONS
+## ------------------------------------------------------------
+
+# 12.1 Analytical decisions
+# Response: recorded individuals with visible chytrid signs, not confirmed infection.
+# Species investigated separately during exploration.
+# Formal species comparisons use the joint interaction model.
+# Main questions: species, VPD and visitation.
+
+# Track density and focal-species density are adjustment covariates:
+# ~Track density represents a different access-related measure to annual visitation.
+# ~Focal-species density describes local abundance and can estimate associations conditional on density.
+# ~These adjustments do not remove all possible confounding.
+
+# 12.2 Main limitations
+# Observational associations do not establish causation.
+# Park-level predictors have 15 different park-level values.
+# Individuals with visible chytrid signs are not diagnostic confirmation of infection.
+# Some residual curvature remains across species focused density.
+# Prediction interpretations depend on the support of covariates.
+# Findings are applied across both sampled settings and predictor ranges.
+
+# 12.3 Management interpretation
+# Higher visitation and lower VPD identify monitoring priorities for native-frogs.
+# But do not establish visitor-driven transmission or intervention effectiveness.
+
+# RECOMMENDATION
+# Additional surveillance of native frogs in higher-visitation & lower-VPD NPs.
+# Justification: this statistical analysis.                                                                   |
+# Maintain appropriate footwear, equipment and amphibian-handling hygiene
+# Justification: Established best practise disease-management guidance.
+# No evidence or information to support translocation.
+
+# Adaptive monitoring
+# 1. Repeat standardised surveys across seasons and years.
+# 2. Include both priority sites & comparison sites across the predictor gradients.
+# 3. Add laboratory testing to distinguish Amphibians with visible chytrid signs from confirmed infection.
+# 4. Review the findings & adjust surveillance priorities or management accordingly.
+
+
+```
+
+***
+
+## Introduction
+
+### Summary
+
+<b>Drier parks, ⬇fewer igns</b>. In both native frogs (common mistfrog and waterfall frog), visible chytrid signs became less likely as air dryness (vapour pressure deficit, VPD) increased. Predicted signs fell from 55% to 10% in mistfrogs and from 53% to 2% in waterfall frogs across the 15 parks.
+
+<b>Busier parks, ⬆more signs</b>. Visible chytrid Signs became more likely with annual visitation (9% to 74% in mistfrogs, 3% to 65% in waterfall frogs). Only two parks exceeded about 13,000 visitors a year, so the upper end is least certain.
+
+<b>Cane toads (introduced) showed no clear pattern</b> for either factor, so they are not a useful indicator of risk to native frogs.
+
+<b>Priority action</b>: target surveillance at lower-VPD parks (mistfrogs first), audit and strengthen biosecurity at higher-visitation parks, and confirm with qPCR before larger interventions.
+
+<b>Caveat</b>: these are associations in visible chytrid signs from one summer (2023/24), not laboratory-confirmed infection.
+
+### About this study
+Using Queensland Parks and Wildlife Service (QPWS) survey data from 15 Wet Tropics national parks, this study asks whether visible chytrid signs in three amphibians (Figure 1) differ among species, and how this changes with park dryness (VPD) and annual visitation. This data analysis answers this question and others, to point to where biosecurity, conservation and surveillance should begin - not proven fixes.
+
+### Study species
+<div class="frog-gallery">
+<figure>
+<img src="images/Common-mist-frog_Stephen-Mahoney-via-FrogID_1x1.jpg" alt="Common mistfrog (Litoria rheocola)">
+<figcaption>
+<a href="https://wildnet.science-data.qld.gov.au/taxon-detail?taxon_id=598" target="_blank"><h3><b>Common mistfrog<br>(<i>Litoria rheocola</i>)</b></h3></a>
+<br>Severe chytrid-related declines from the late 1980s, now largely absent above 400 m, but persists at lower elevations.<br>
+Photo © Stephen Mahony via <a href="https://www.frogid.net.au/frogs/mosleyia-rheocola/" target="_blank">FrogID</a>.
+</figcaption>
+</figure>
+<figure>
+<img src="images/Waterfall-Frog_David-White-via-AOLA_1x1.jpg" alt="Waterfall frog (Litoria nannotis)">
+<figcaption>
+<a href="https://wildnet.science-data.qld.gov.au/taxon-detail?taxon_id=603" target="_blank"><h3><b>Waterfall frog<br>(<i>Litoria nannotis</i>)</b></h3></a>
+<br>Largely absent above 400 m since the 1990s, while adapting at lower elevations.<br>
+Photo © David White via the <a href="https://biocache.ala.org.au/occurrences/fda69cf6-1a44-43c4-982b-c29724ef5c41" target="_blank">Atlas of Living Australia</a>.
+</figcaption>
+</figure>
+<figure>
+<img src="images/Cane-toad_Jodi-Rowley-via-FrogID_1x1.jpg" alt="Cane toad (Rhinella marina)">
+<figcaption>
+<a href="https://www.dcceew.gov.au/environment/invasive-species/feral-animals-australia/cane-toads" target="_blank"><h3><b>Cane toad<br>(<i>Rhinella marina</i>)</b></h3></a>
+<br>Introduced species, included as a comparison with the native frogs.<br>
+Photo © Jodi Rowley via <a href="https://www.frogid.net.au/frogs/rhinella-marina/" target="_blank">FrogID</a>.
+</figcaption>
+</figure>
+</div>
+<br>
+<b>Figure 1.</b> The three amphibians sampled in this study. The two native frogs have declined due to chytrid in upland Wet Tropics rainforest; the introduced cane toad is included for comparison.
+
+
+***
+
+## Why chytrid still matters
+
+### Unprecedented scale
+
+Declines in at least 501 amphibian species worldwide, including 90 (18%) confirmed or presumed extinctions, are attributed to chytridiomycosis disease - caused by the amphibian chytrid fungus, <i>Batrachochytrium dendrobatidis</i>, (Bd). Although declines peaked in the 1980s, only 12% of impacted species show recovery, while 39% remain in decline (Scheele et al., 2019; Goodyear et al., 2026).
+
+### Regional relevance
+In Australia, chytrid has contributed to the decline or extinction of 43 of 238 amphibian species, with six species still in decline, eight stable and 11 recovering (Scheele et al., 2017). For Queensland’s Wet Tropics, mass amphibian mortalities occurred during 1990-1995, with severe declines affecting seven stream-dwelling frog species, including the extinction of the Sharp-snouted dayfrog (<i>Taudactylus acutirostris</i>). After Australia's earliest chytrid related declines were documented in 1979, investigations of 1993 Wet Tropics frog mortalities were later identified as chytridiomycosis - leading research worldwide (Woodhams & Alford, 2005; Skerratt et al., 2007). 
+
+The acute nationwide impact saw chytrid fungus being listed as a key threatening processes under the Commonwealth Environment Protection and Biodiversity Conservation Act 1999, with a new threat abatement plan set to be published this year after community  consultation (DCCEEW 2026). These local biodiversity losses connect this international pandemic directly to rainforest management and their amphibian communities today. 
+
+### Climate dependent
+Chytrid spreads over large geographic areas, partly enabled by the free-living, waterborne infectious stage driving transmission through stream environments  (Sapsford et al., 2013), while temperature and moisture influence conditions for both pathogen and host. Wet Tropics chytrid isolates grew optimally at 15°C-25°C, slowed at 26°C-28°C, then perished at 30°C (Roznik & Alford 2015; Roznik et al.,2015b; Daskin et al.,2011). 
+
+Field research on Wet Tropics common mist frogs (<i>Litoria rheocola</i>) found that higher elevation (>400m) populations suffered the most severe chytrid driven declines, while across elevations higher prevalences occurred during colder, winter months. In summer months, levels near zero - as warmer temperatures cleared infections (Woodhams & Alford, 2005): water connectivity at higher elevations further increased chytrid prevalence (Roznik & Alford, 2015). 
+
+Broader multi-species modelling indicates prevalence and intensity peaks at intermediate temperatures for other species, rather than increasing alongside temperature (Grear et al., 2025). Yet, research shows recovered rainforest-frog populations can coexist with endemic chytrid despite continued infections (McKnight et al., 2017; Scheele et al.,2017). Environmental conditions can constrain disease impacts such as microhabitats with high connectivity to environmental or climate refugia, while increased reproductive investment (compensatory recruitment) can offset losses (Mangan et al., 2025; Scheele et al., 2017).
+
+Note: This study focuses on observations of wild amphibians with visible signs of <i>Bd</i>, not laboratory-confirmed infections: as per Australian Government practice, <i>Bd</i> will be referred to as 'chytrid fungus' with infection observations defined as 'visible chytrid signs'.
+
+***
+
+## Research questions
+
+Informed by a literature review and initial data exploration, these are the research questions this statistical analysis explores:
+
+#### Questions
+- <b>Q1</b>: Does the probability of showing visible chytrid signs <i>differ among the three sampled species</i> under comparable modelled conditions?
+- <b>Q2</b>: Does the association between <i>VPD</i> and the probability of showing visible chytrid signs differ among species?
+- <b>Q3</b>: Does the association between <i>annual park visitation</i> and the probability of showing visible chytrid signs differ among species?
+
+#### Hypotheses
+- <b>H1</b>: The adjusted probability differs between <i>at least two species</i> at the specified predictor values.
+- <b>H2</b>: The adjusted <i>VPD</i> slope differs between at least two species.
+- <b>H3</b>: The adjusted <i>visitation</i> slope differs between at least two species.
+
+#### Null hypotheses
+- <b>H₀1</b>: The adjusted probability is <i>equal among all three species</i> at the specified predictor values.
+- <b>H₀2</b>: The adjusted <i>VPD</i> slope is equal among all three species.
+- <b>H₀3</b>: The adjusted <i>visitation</i> slope is equal among all three species.
+
+***
+
+## Methods
+
+### Data and design
+QPWS supplied two data sources: overarching park-level data for 15 Wet Tropics national parks and amphibian surveys from summer 2023/24. Five creeks were sampled per park, and three focal species were sampled in each creek: the common mistfrog (<i>Litoria rheocola</i>), waterfall frog (<i>L. nannotis</i>) and introduced cane toad (<i>Rhinella marina</i>). The two files were merged by park code in R then checked for completeness and valid counts. The <b>response variable</b> for this study is the number of individuals observed with or without visible chytrid signs, not laboratory-confirmed infection. 
+
+### Data structure
+- 15 de-identified <b>national parks</b> (NPs)
+- 5 creeks per park: 75 <b>creeks</b>.
+- 3 species sampled per creek: 225 <b>observations</b>.
+- 9-45 examined <b>individuals</b> per species, per creek.
+
+***
+### Raw data exploration
+
+```{r fig-box-species, echo=FALSE, out.width="100%", fig.cap="Figure 2. Observed visible chytrid signs per creek, by species (raw data). Each point is one creek sample, boxes show medians and quartiles, and diamonds show means. Mistfrogs tend to show more signs than the other two species, with wide creek-to-creek spread.", fig.alt="Box plot of the percentage of frogs with visible chytrid signs per creek for common mistfrog, waterfall frog and cane toad."}
+print(p_box_species_signs)
+```
+
+***
+## Pairs plots trends
+Click the name to expand and explore trends >>
+
+<details open>
+<summary><b>Common mistfrog</b> versus other predictors</b></summary>
+
+```{r pairs-rheocola, echo=FALSE, fig.width=8, fig.height=8, fig.cap="Figure 3A. Exploratory pairs plots of visible chytrid signs in native common mistfrogs and associations with multiple park and creek variables. Smoothed lines show rough trends and guided variable selection; they are not model results."}
+
+with(rheocola_data,
+  pairs(infection_percent ~ VPD + visit_rate_1000_per_yr + track_density +
+          pop_density + plant_spp_richness,
+        upper.panel = panel.smooth))
+```
+
+</details>
+
+<details>
+<summary><b>Waterfall frog</b> versus other predictors</summary>
+
+```{r pairs-nannotis, echo=FALSE, fig.width=8, fig.height=8, fig.cap="Figure 3B. Exploratory pairs plots of visible chytrid signs in native waterfall frogs and associations with multiple park and creek variables. Smoothed lines show rough trends and guided variable selection; they are not model results."}
+
+with(nannotis_data,
+  pairs(infection_percent ~ VPD + visit_rate_1000_per_yr + track_density +
+          pop_density + plant_spp_richness,
+        upper.panel = panel.smooth))
+```
+
+</details>
+
+<details>
+<summary><b>Cane toad</b> versus other predictors</summary>
+
+```{r pairs-toad, echo=FALSE, fig.width=9, fig.height=9, fig.cap="Figure 3C. Exploratory pairs plots of visible chytrid signs in the introduced cane toad and associations with multiple park and creek variables. Smoothed lines show rough trends and guided variable selection; they are not model results."}
+with(toad_data,
+  pairs(infection_percent ~ VPD + visit_rate_1000_per_yr + track_density +
+          pop_density + plant_spp_richness + frog_spp_richness,
+        upper.panel = panel.smooth))
+```
+
+</details>
+
+***
+
+### Predictors
+Early data exploration included species summaries, species-specific pair plots to evaluate trends, simple boxplots and other graphic representations of VPD, visitation, tracks, focal-species density and plant/amphibian richness, plus calculating park-level VPD and visitation correlation: r = 0.247. Combined with a literature review, this informed predictor selection. 
+
+Park-level mean annual vapour pressure deficit (VPD, kPa) represents atmospheric drying, linking to research on environmental hindrance (Roznik et al.,2015b). Annual visitation (thousand annual visitors per park) captures potential anthropogenic-spread (Garner et al., 2016). Track density within a 500 m radius (km/km²) and focal-species density (individuals per 100 m of stream) were also included as adjustment covariates.
+
+```{r Study variables, echo=FALSE}
+study_variables <- tibble::tribble(
+  ~Variable, ~Code, ~Role, ~`Definition and units`,
+ 
+  "**Visible chytrid signs**",
+  "**n_infected**",
+  "**Response variable**",
+  "**Sampled frogs with visible chytrid signs**",
+
+  "Individuals examined",
+  "n_frogs_sampled",
+  "Binomial denominator",
+  "Total examined for visible signs",
+
+  "Species",
+  "species",
+  "Categorical predictor",
+  "Waterfall frog, common mistfrog or cane toad",
+
+  "**Atmospheric drying demand**",
+  "**VPD**",
+  "**Continuous predictor**",
+  "**Mean annual vapour pressure deficit; kPa; higher values indicate drier air**",
+
+  "**Annual visitation**",
+  "**visit_rate_1000_per_yr**",
+  "**Continuous predictor**",
+  "**Average annual visitor total; thousands/year**",
+
+  "Walking-track density",
+  "track_density",
+  "Adjustment predictor",
+  "Track length per area within 500 m of the sampling site; km/km²",
+
+  "Focal-species density",
+  "pop_density",
+  "Adjustment predictor",
+  "Estimated density of the particular sampled species; individuals/100 m of stream",
+
+  "Park code",
+  "NP",
+  "Categorical identifier",
+  "De-identified park identifier; also the dataset join key",
+
+  "Creek group ID",
+  "creek_uid",
+  "Categorical identifier",
+  "Categorical identifier for creek within park",)
+
+knitr::kable(study_variables, format = "html",
+             table.attr = 'class="methods-table"',
+             caption = "<b>Table 1</b>. Variables used in the analysis, with their definitions, units and the level at which each was measured (sample, creek or park).",
+             align = "llll", row.names = FALSE)
+
+```
+
+### Model
+Generalised mixed models were logically evaluated using Dwyer's Decision Tree (2026) to find that with the least dispersion and best fit  - progressing through: 
+
+- intercept-only binomial GLM (no predictors, no structure)
+- with fixed predictors
+- with structure (park and creeks) in a binomial family
+- beta-binomial without structure
+- beta-binomial GLMM with park & creek random intercepts
+
+Binomial models were strongly overdispersed, with or without structure, which led to using a beta-binomial mixed model (glmmTMB, logit link) with random intercepts for park and creek for best inference. Fixed effects were species, VPD, visitation, track density and focal-species density. VPD×species and visitation×species terms let slopes differ among species. Eight structures were compared with AIC and likelihood-ratio tests, and the model with both interactions was best supported (AIC 1008.4 against 1041.2 for shared slopes) (See Appendix Figure A1; Tables A1 to A6).
+
+### Checks and inference
+Convergence and the Hessian were checked, and DHARMa residuals (1,000 simulations) tested dispersion, uniformity and patterns by species. Species slopes were estimated with emmeans and compared with Tukey adjustment. Predictions are percentages with 95% confidence intervals for a typical creek (random effects set to zero). The other predictors were held at their means (Appendix Figure A1; Tables A1 to A6).
+
+***
+
+## Results and ecological interpretation
+
+### Q1: Species differences
+##### <b>Outcome:</b> supported as visible signs differed among species. 
+
+Across 75 creeks per species, observed visible chytrid signs were recorded in (Figure 2): 
+
+- 37.6% of common mistfrogs (548 of 1,458) 
+- 20.2% of waterfall frogs (268 of 1,324) and
+- 17.1% of cane toads (326 of 1,909)
+
+When other factors were held at their mean, the model mirrored this order: 
+
+- 30% of common mistfrogs (95% CI 22–40), 
+- 16% of waterfall frogs (95% CI 10–24) 
+- 9% cane toads (95% CI 5–14)
+
+Mistfrogs had 2.3 times the odds of showing visible chytrid signs compared with waterfall frogs (p = 0.006) and 4.6 times the odds compared to cane toads (p < 0.001). Waterfall frogs and cane toads could not be separated (odds ratio 2.0, p = 0.14). Because the species respond differently to VPD and visitation, this order applies to average conditions only.
+***
+```{r fig-pred, echo=FALSE, fig.width=11, fig.height=8, out.width="100%", dpi=200, fig.retina=1, fig.cap="Figure 4: Predicted probability of visible chytrid signs against (A) vapour pressure deficit (VPD) and (B) annual visitation, by species. Lines are model predictions for a typical creek and bands are 95% confidence intervals. Faint points are creek samples and outlined points are park totals. Native frogs show fewer signs in drier parks and more in busier parks; cane toads show no clear trend.", fig.alt="Predicted probability of visible chytrid signs against (A) vapour pressure deficit (VPD) and (B) annual visitation, by species."}
+print(p_pred_combined)
+```
+
+
+### Q2: Dryness (VPD)
+##### <b>Outcome:</b> supported as VPD differed among species (χ² = 25.7, 2 df, p < 0.001). 
+
+In both native frogs, the probability of visible chytrid signs fell as VPD rose, with negative slope estimates of -1.27 per kPa (95% CI -2.13 to -0.40) for the mistfrog and -2.18 (-3.26 to -1.11) for the waterfall frog. Across the observed 0.74–2.61 kPa, predicted visible chytrid signs fell from 55% to 10% in mistfrogs and from 53% to 2% in waterfall frogs (Figure 4A and 4B). Cane toads showed no clear trend (+0.53, -0.28 to 1.33; predicted 6% to 14%). Associations for the two native frogs could not be distinguished (p = 0.23), but each differed from cane toads (p < 0.001).
+
+### Q3: Visitation
+##### <b>Outcome:</b> supported as the visitation trend also differed among species (χ² = 25.1, 2 df, p < 0.001). 
+
+Per each 1,000 more visitors a year, log-odds of visible chytrid signs rose by 0.23 (0.13 to 0.34) in mistfrogs and 0.28 (0.17 to 0.39) in waterfall frogs, but not in cane toads (−0.02, −0.12 to 0.09). With 0.6–14.9 thousand visitors a year, predicted visible chytrid signs increased from 9% to 74% in mistfrogs and from 3% to 65% in waterfall frogs, while cane toads maintained 8–10% (Figure 4B). Only two parks had over 13 thousand visitors a year, so curve peaks are the least certain.
+
+
+```{r fig-p_slopes, echo=FALSE, fig.width=11, fig.height=8, out.width="100%", dpi=200, fig.retina=1,  fig.cap="Figure 5: Estimated change in log-odds of visible chytrid signs per 1 kPa of VPD and per 1,000 annual visitors, by species, with 95% confidence intervals. Intervals that cross zero show no clear association; negative values mean fewer signs and positive values more.", fig.alt="..."}
+print(p_slopes)
+```
+
+***
+
+### Other predictors
+Higher focal-species density was positively associated with more visible chytrid signs (0.12 log-odds, 0.04 to 0.20). Track density was uncertain (0.09, -0.002 to 0.18).
+
+```{r fig-p_combined_pred_final, echo=FALSE, fig.width=11, fig.height=8, out.width="100%", dpi=200, fig.retina=1, fig.cap="Figure 6: Predicted probability of visible chytrid signs against (A) VPD, (B) visitation, (C) track density and (D) focal-species density, by species. Lines are model predictions and bands are 95% confidence intervals; other predictors are held at their means."}
+print(p_combined_pred_final)
+```
+
+***
+
+### Interpretation
+Lower infection risk in mistfrog habitats has been linked to warmer, drier conditions after cyclone canopy loss, which aligns with this negative association of VPD with infection (Roznik et al.,2015b). However, this is not evidence of infection mechanisms in these parks. The visitation results also align with human-driven hypotheses, but this is beyond this study. Adult cane toads are rarely infected by chytrid, fitting their flat patterns (Brannelly et al., 2018). Equally, higher prevalence of visible chytrid signs may not mean higher mortality risk as infected mistfrogs can survive (Roznik et al., 2015b).
+
+### Boundary
+These patterns describe observed visible chytrid signs from 15 parks over summer 2023/2024, therefore do not confirm infection or population decline. Species differences are conditional to the stated average conditions.
+
+
+***
+
+## Limitations 
+
+### Accurate evidence
+Using visible signs of infection as a response measure cannot accurately estimate true infection, fungal load or attributable mortality. Laboratory qPCR testing is required for accurate diagnostics to strengthen study inference, support more robust conclusions and increase the validity of management recommendations (Boyle et al., 2004; Skerratt et al., 2008). 
+
+### Bias
+QPWS provided no background on animal ethics, observation protocols or capture, survey and diagnostic methods. Consequently, observed interspecific differences in visible chytrid signs may reflect capture or detection bias rather than actual disease prevalence, potentially misrepresenting more conspicuous species and underrepresenting cryptic species. 
+
+Cane toads are also an introduced species, so incomparable to the two native frogs as an infection host. Adult toads are rarely infected, as resistance rises with age and size (Brannelly et al., 2018). Without long-term mortality or population data, it is impossible to distinguish severe infection impacts or asymptomatic reservoir carriers (Garner, 2018; Burns et al., 2021). Site selection methodology was also unknown, further risking bias or being unrepresentative. 
+
+### Reduced variable pool
+Spatial variation was similarly obscured by anonymised park predictors and unnamed creeks, which omitted critical site-level variables including elevation, habitat, canopy density, temperature and rainfall (Roznik et al., 2015b; Stevenson et al., 2014). This lack of spatial resolution limits ecological inference, hinders comparison with established microclimate studies, while introducing potential confounding variables and sampling inconsistencies. 
+
+Across the 15 unnamed national parks, the 225 repeated creek and species observations were not independent climate or visitation replicates, with VPD and visitation data comprising 15 park-level averages each, so creel-scale contaminations can’t be identified. Additionally, deriving VPD averages from entire national parks - each containing diverse ecosystems and microclimates - erases the fine-scale granularity required to identify frog refugia or aquatic connectivity (Sapsford et al., 2013), critical for targeted conservation interventions. Park-scale climate models also miss important fine-scale variation (Sopniewski et al., 2022).
+
+### Temporal snapshot
+Finally, summer typically represents the season with lowest chytrid infections: research on Wet Tropics common mistfrogs highlight prevalence peaks during cooler winter months, so percentages here shouldn't be read as annual averages (Roznik & Alford, 2015b; Woodhams & Alford, 2005). Restricted to one summer, the dataset cannot capture seasonal dynamics, population trends or post-chytrid recovery (Roznik & Alford, 2015). 
+
+Mean park-wide annual visitation values similarly obscure immense spatial and temporal variation. Detail on peak visitation periods, specific area access and visitor restrictions would facilitate more targeted investigations into anthropogenic spread - to ultimately inform better practical biosecurity solutions. All results are also associations with observational data of visible chytrid signs - not confirmed diagnosis.
+
+***
+
+## Management: precautions, prioritise, protect
+
+Chytridiomycosis management can capitalise on two levers: reducing chytrid in the environment or on hosts, and strengthening the capacity of populations to buffer its effects (Berger et al., 2024; Scheele et al., 2019). With chytrid endemic, the aim is coexistence rather than eradication, as recovered upland rainforest frog populations demonstrate (Scheele et al., 2017).
+
+These results indicate where management should begin. Both native frogs showed fewer visible chytrid signs in parks with higher VPD and more signs in parks with higher visitation, so attention is best directed to lower-VPD, higher-visitation locations. Mistfrogs should be prioritised first, given their higher baseline probability of visible chytrid signs. Because the data here centres on associations of signs from one single summer, the actions below are recommendations, not proven interventions.
+
+### Immediate actions 
+Strengthen biosecurity at higher-visitation parks, starting with an audit of staff, contractor and visitor hygiene to identify gaps. This study cannot show that visitors spread chytrid, but the consistent visitation association across both native frogs means that an audit is a proactive step forwards while better evidence is gathered. 
+
+The aim should be to limit spread to protect uninfected creeks, reducing infection pressures on habitats rather than eradicate chytrid from parks where it is already established (Skerratt et al., 2010). Surveillance of lower-VPD parks is also paramount to risk reduction, starting with mistfrogs.
+
+### Strengthen the evidence
+Each limitation above has a direct remedy: qPCR swabs can confirm infection; monthly sampling, especially during winter prevalence peaks, captures seasonal dynamics (Woodhams & Alford 2005). Sampling several creeks per park may show infection variation at fine-scales, a first step to uncovering refugia (Sasso et al., 2024). 
+
+Incorporating site-level temperature and humidity data can enable testing if park-scale VPD reflects conditions frogs need to survive. Further investigation into visitation patterns (routes, creek and track use, geographic concentrations, seasonality and access points) can uncover where and when impacts occur. Such extensive research may take years: biosecurity strategies can tackle spread in the meantime.
+
+This analysis does not support a visitor threshold, canopy clearance or cane toad removal. It does support clear direction for initial efforts: surveillance where native frogs showed the most visible chytrid signs, biosecurity where visitation is highest, and better data before committing to large interventions.
+
+```{r Management-recommendations, echo=FALSE}
+model_variables <- tibble::tribble(
+  ~Priority, ~Action, ~Evidence, ~"Who and when",
+
+  "Immediate",
+  "Target surveillance at lower-VPD parks, mistfrogs first",
+  "Visible chytrid signs fell as VPD rose for both native frogs (Q2, Figure 4A); mistfrogs had the highest baseline (Q1)",
+  "QPWS rangers and team; monthly surveys ASAP, then review annually.",
+
+  "Immediate",
+  "Audit and tighten biosecurity at higher-visitation parks",
+  "Visible chytrid signs rose with visitation for both frogs (Q3, Figure 4B)",
+  "QPWS operations; before next summer",
+
+  "Mid term",
+  "Confirm infections with qPCR, sample in winter, survey multiple creeks per park",
+  "Visible chytrid signs are not confirmed infection, also summer only sampling (Limitations)",
+  "Monitoring team with research partners; next survey",
+
+  "Mid term",
+  "Add loggers and visitor-route data",
+  "VPD and visitation are park averages, from 15 total values (Limitations)",
+  "Research partners with rangers; within a year",
+
+  "Long term",
+  "Trial artificial thermal shelters, refuge protection and probiotics",
+  "Not tested yet",
+  "Research partners; multi-year",)
+
+knitr::kable(
+  model_variables,
+  format = "html",
+  table.attr = 'class="methods-table"',
+  caption = "<b>Table 2</b>. Management recommendations for Wet Tropics National Parks. Each row gives the action (what), the responsible group (who), supporting evidence from this analysis (why) and the suggested timing (when).",
+  align = c("l","l","l","l"),
+  row.names = FALSE
+)
+```
+***
+
+### References
+
+**AI use statement.** Consensus was used for academic paper research; Perplexity for research, brainstorming and troubleshooting.
+
+Australian Government Department of Climate Change, Energy, the Environment and Water. (2026). *Draft threat abatement plan for infection of amphibians with chytrid fungus resulting in chytridiomycosis*. <https://consult.dcceew.gov.au/draft-threat-abatement-plan-for-infection-of-amphibians-with-chytrid-fungus>
+
+Bell, S. C., Heard, G. W., Berger, L., & Skerratt, L. F. (2020). Connectivity over a disease risk gradient enables recovery of rainforest frogs. *Ecological Applications, 30*(7), Article e02152. <https://doi.org/10.1002/eap.2152>
+
+Berger, L., Skerratt, L. F., Kosch, T. A., Brannelly, L. A., Webb, R. J., & Waddle, A. W. (2024). Advances in managing chytridiomycosis for Australian frogs: *Gradarius firmus victoria*. *Annual Review of Animal Biosciences, 12*, 113–133. <https://doi.org/10.1146/annurev-animal-021122-100823>
+
+Boyle, D. G., Boyle, D. B., Olsen, V., Morgan, J. A. T., & Hyatt, A. D. (2004). Rapid quantitative detection of chytridiomycosis (*Batrachochytrium dendrobatidis*) in amphibian samples using real-time Taqman PCR assay. *Diseases of Aquatic Organisms, 60*, 141–148. <https://doi.org/10.3354/dao060141>
+
+Brannelly, L. A., Martín, G., Llewelyn, J., Skerratt, L. F., & Berger, L. (2018). Age- and size-dependent resistance to chytridiomycosis in the invasive cane toad *Rhinella marina*. *Diseases of Aquatic Organisms, 131*, 107–120. <https://doi.org/10.3354/dao03278>
+
+Burns, T. J., Scheele, B. C., Brannelly, L. A., Clemann, N., Gilbert, D. J., & Driscoll, D. A. (2021). Indirect terrestrial transmission of amphibian chytrid fungus from reservoir to susceptible host species leads to fatal chytridiomycosis. *Animal Conservation, 24*, 602–612. <https://doi.org/10.1111/acv.12665>
+
+Daskin, J. H., Alford, R. A., & Puschendorf, R. (2011). Short-term exposure to warm microhabitats could explain amphibian persistence with *Batrachochytrium dendrobatidis*. *PLOS ONE, 6*(10), Article e26215. <https://doi.org/10.1371/journal.pone.0026215>
+
+Garner, T. W. J. (2018). A possible reservoir of *Batrachochytrium dendrobatidis* in Australia. *Animal Conservation, 21*, 104–105. <https://doi.org/10.1111/acv.12415>
+
+Garner, T. W. J., Schmidt, B. R., Martel, A., Pasmans, F., Muths, E., Cunningham, A. A., Weldon, C., Fisher, M. C., & Bosch, J. (2016). Mitigating amphibian chytridiomycoses in nature. *Philosophical Transactions of the Royal Society B: Biological Sciences, 371*(1709), Article 20160207. <https://doi.org/10.1098/rstb.2016.0207>
+
+Goodyear, L. E. B., Olson, D. H., Ronnenberg, K. L., Bosch, J., & Pincheira-Donoso, D. (2026). Fungal panzootic increasingly threatens temperate amphibian species while impact has stabilised in equatorial regions. *Global Change Biology, 32*(1), Article e70712. <https://doi.org/10.1111/gcb.70712>
+
+Grear, D. A., Adams, M. J., Backlin, A. R., Barichivich, W. J., Brand, A. B., Bucciarelli, G. M., Calhoun, D. L., Chestnut, T., Davenport, J. M., Dietrich, A. E., DiRenzo, G. V., Fisher, R. N., Glorioso, B. M., Grant, E. H. C., Halstead, B. J., Hayes, M. P., Hossack, B. R., Kain, M., Kleeman, P. M., … Winzeler, M. E. (2025). Pan-amphibia distribution of the fungal parasite *Batrachochytrium dendrobatidis* varies with species and temperature. *Ecological Monographs, 95*(1), Article e70001. <https://doi.org/10.1002/ecm.70001>
+
+Mangan, M. J., McCallum, H. I., West, M., Scheele, B. C., Gillespie, G. R., & Grogan, L. F. (2025). Differential recruitment drives pathogen-mediated competition between species in an amphibian chytridiomycosis system. *Ecological Applications, 35*, Article e3085. <https://doi.org/10.1002/eap.3085>
+
+McKnight, D. T., Alford, R. A., Hoskin, C. J., Schwarzkopf, L., Greenspan, S. E., Zenger, K. R., & Bower, D. S. (2017). Fighting an uphill battle: The recovery of frogs in Australia's Wet Tropics. *Ecology, 98*(12), 3221–3223. <https://doi.org/10.1002/ecy.2019>
+
+R Core Team. (2024). *R: A language and environment for statistical computing*. R Foundation for Statistical Computing. <https://www.R-project.org/>
+
+Roznik, E. A., & Alford, R. A. (2015). Seasonal ecology and behavior of an endangered rainforest frog (*Litoria rheocola*) threatened by disease. *PLOS ONE, 10*(5), Article e0127851. <https://doi.org/10.1371/journal.pone.0127851>
+
+Roznik, E. A., Sapsford, S. J., Pike, D. A., Schwarzkopf, L., & Alford, R. A. (2015a). Condition-dependent reproductive effort in frogs infected by a widespread pathogen. *Proceedings of the Royal Society B: Biological Sciences, 282*, Article 20150694. <https://doi.org/10.1098/rspb.2015.0694>
+
+Roznik, E. A., Sapsford, S. J., Pike, D. A., Schwarzkopf, L., & Alford, R. A. (2015b). Natural disturbance reduces disease risk in endangered rainforest frog populations. *Scientific Reports, 5*, Article 13472. <https://doi.org/10.1038/srep13472>
+
+Sapsford, S. J., Alford, R. A., & Schwarzkopf, L. (2013). Elevation, temperature, and aquatic connectivity all influence the infection dynamics of the amphibian chytrid fungus in adult frogs. *PLOS ONE, 8*(12), Article e82425. <https://doi.org/10.1371/journal.pone.0082425>
+
+Sasso, T., McCallum, H. I., Newell, D., & Grogan, L. F. (2024). Extreme climatic events modulate chytrid infection across the landscape. *Biological Conservation, 296*, Article 110702. <https://doi.org/10.1016/j.biocon.2024.110702>
+
+Scheele, B. C., Pasmans, F., Skerratt, L. F., Berger, L., Martel, A., Beukema, W., Acevedo, A. A., Burrowes, P. A., Carvalho, T., Catenazzi, A., De la Riva, I., Fisher, M. C., Flechas, S. V., Foster, C. N., Frías-Álvarez, P., Garner, T. W. J., Gratwicke, B., Guayasamin, J. M., Hirschfeld, M., … Canessa, S. (2019). Amphibian fungal panzootic causes catastrophic and ongoing loss of biodiversity. *Science, 363*(6434), 1459–1463. <https://doi.org/10.1126/science.aav0379>
+
+Scheele, B. C., Skerratt, L. F., Grogan, L. F., Hunter, D. A., Clemann, N., McFadden, M., Newell, D., Hoskin, C. J., Gillespie, G. R., Heard, G. W., Brannelly, L. A., Roberts, A. A., & Berger, L. (2017). After the epidemic: Ongoing declines, stabilizations and recoveries in amphibians afflicted by chytridiomycosis. *Biological Conservation, 206*, 37–46. <https://doi.org/10.1016/j.biocon.2016.12.010>
+
+Skerratt, L. F., Berger, L., Hines, H., McDonald, K., Méndez, D., & Speare, R. (2008). Survey protocol for detecting chytridiomycosis in all Australian frog populations. *Diseases of Aquatic Organisms, 80*, 85–94. <https://doi.org/10.3354/dao01923>
+
+Skerratt, L. F., Berger, L., Speare, R., Cashins, S., McDonald, K. R., Phillott, A. D., Hines, H. B., & Kenyon, N. (2007). Spread of chytridiomycosis has caused the rapid global decline and extinction of frogs. *EcoHealth, 4*, 125–134. <https://doi.org/10.1007/s10393-007-0093-5>
+
+Skerratt, L. F., McDonald, K. R., Hines, H. B., Berger, L., Mendez, D., Phillott, A. D., Cashins, S. D., Murray, K. A., & Speare, R. (2010). Application of the survey protocol for chytridiomycosis to Queensland, Australia. *Diseases of Aquatic Organisms, 92*, 117–129. <https://doi.org/10.3354/dao02272>
+
+Sopniewski, J., Scheele, B. C., & Cardillo, M. (2022). Predicting the distribution of Australian frogs and their overlap with *Batrachochytrium dendrobatidis* under climate change. *Diversity and Distributions, 28*(6), 1255–1268. <https://doi.org/10.1111/ddi.13533>
+
+Stevenson, L. A., Roznik, E. A., Alford, R. A., & Pike, D. A. (2014). Host-specific thermal profiles affect fitness of a widespread pathogen. *Ecology and Evolution, 4*(21), 4053–4064. <https://doi.org/10.1002/ece3.1271>
+
+University of Queensland. (n.d.). *Sampling design and analysis in conservation science: The practicals*. <https://shire.science.uq.edu.au/CONS7008/_book/index.html>
+
+Woodhams, D. C., & Alford, R. A. (2005). Ecology of chytridiomycosis in rainforest stream frog assemblages of tropical Queensland. *Conservation Biology, 19*(5), 1449–1459. <https://doi.org/10.1111/j.1523-1739.2005.004403.x>
+
+***
+
+## Appendix
+
+<b>Figure A1.</b> Residual diagnostics for models M1 to M8. Each panel shows simulated (DHARMa) residuals. The left plot compares them with a uniform distribution (QQ plot) and the right plot shows residuals against model predictions. Points close to the line, with no strong pattern, indicate an adequate fit. The headline for each model gives the dispersion statistic and its p-value (a value near 1 means no over- or underdispersion). Click a model name to open its plots >>
+
+```{r dispersion-table, echo=FALSE}
+disp <- function(res) {
+  t <- DHARMa::testDispersion(res, plot = FALSE)
+  c(dispersion = unname(t$statistic), p = t$p.value)
+}
+
+```
+
+<details open>
+<summary><b>M1 Intercept-only binomial GLM</b>: dispersion `r sprintf("%.2f", disp(res_M1_binomial_glm)["dispersion"])`, p `r format.pval(disp(res_M1_binomial_glm)["p"], digits = 2, eps = 0.001)`</summary>
+
+```{r m1-check, echo=FALSE, fig.width=9, fig.height=4.5}
+plot(res_M1_binomial_glm, quantreg = FALSE)
+invisible(DHARMa::testDispersion(res_M1_binomial_glm))
+```
+
+</details>
+
+<details>
+<summary><b>M2 Binomial GLM with fixed predictors</b>: dispersion `r sprintf("%.2f", disp(res_M2_binomial_glm_predictors)["dispersion"])`, p `r format.pval(disp(res_M2_binomial_glm_predictors)["p"], digits = 2, eps = 0.001)`</summary>
+
+```{r m2-check, echo=FALSE, fig.width=9, fig.height=4.5}
+plot(res_M2_binomial_glm_predictors, quantreg = FALSE)
+invisible(DHARMa::testDispersion(res_M2_binomial_glm_predictors))
+```
+
+</details>
+
+<details>
+<summary><b>M3 Binomial GLM with  structure</b>: dispersion `r sprintf("%.2f", disp(res_M3_binomial_glmTMB_structure)["dispersion"])`, p `r format.pval(disp(res_M3_binomial_glmTMB_structure)["p"], digits = 2, eps = 0.001)`</summary>
+
+```{r m3-check, echo=FALSE, fig.width=9, fig.height=4.5}
+plot(res_M3_binomial_glmTMB_structure, quantreg = FALSE)
+invisible(DHARMa::testDispersion(res_M3_binomial_glmTMB_structure))
+```
+
+</details>
+
+<details>
+<summary><b>M4 Beta-binomial GLM without structure</b>: dispersion `r sprintf("%.2f", disp(res_M4_bb_glmTMB)["dispersion"])`, p `r format.pval(disp(res_M4_bb_glmTMB)["p"], digits = 2, eps = 0.001)`</summary>
+
+```{r m4-check, echo=FALSE, fig.width=9, fig.height=4.5}
+plot(res_M4_bb_glmTMB, quantreg = FALSE)
+invisible(DHARMa::testDispersion(res_M4_bb_glmTMB))
+```
+
+</details>
+
+<details>
+<summary><b>M5 Beta-binomial GLMM with random intercepts</b>: dispersion `r sprintf("%.2f", disp(res_M5_bb_glmTMB_structure)["dispersion"])`, p `r format.pval(disp(M5_bb_glmTMB_structure )["p"], digits = 2, eps = 0.001)`</summary>
+
+```{r m5-check, echo=FALSE, fig.width=9, fig.height=4.5}
+plot(res_M5_bb_glmTMB_structure, quantreg = FALSE)
+invisible(DHARMa::testDispersion(res_M5_bb_glmTMB_structure))
+```
+
+</details>
+
+
+<details>
+<summary><b>M6 two-way interactions</b>: VPD x species: dispersion `r sprintf("%.2f", disp(res_M6_vpd_species)["dispersion"])`, p `r format.pval(disp(M6_vpd_species)["p"], digits = 2, eps = 0.001)`</summary>
+
+```{r m6-check, echo=FALSE, fig.width=9, fig.height=4.5}
+plot(res_M6_vpd_species, quantreg = FALSE)
+invisible(DHARMa::testDispersion(res_M6_vpd_species))
+```
+
+</details>
+
+<details>
+<summary><b>M6 two-way interactions</b>: visitation x species `r sprintf("%.2f", disp(res_M7_visit_species)["dispersion"])`, p `r format.pval(disp(M7_visit_species)["p"], digits = 2, eps = 0.001)`</summary>
+
+```{r m7-check, echo=FALSE, fig.width=9, fig.height=4.5}
+plot(res_M7_visit_species, quantreg = FALSE)
+invisible(DHARMa::testDispersion(res_M7_visit_species))
+```
+
+</details>
+
+<details>
+<summary><b>M8 VPD +visitation + species</b>: dispersion `r sprintf("%.2f", disp(res_M8_vpd_visit_species)["dispersion"])`, p `r format.pval(disp(M8_vpd_visit_species)["p"], digits = 2, eps = 0.001)`</summary>
+
+```{r m8-check, echo=FALSE, fig.width=9, fig.height=4.5}
+plot(res_M8_vpd_visit_species, quantreg = FALSE)
+invisible(DHARMa::testDispersion(res_M8_vpd_visit_species))
+```
+
+</details>
+
+***
+```{r a1-table-species-summary, echo=FALSE}
+a1 <- as.data.frame(species_summary)[, -1]
+colnames(a1) <- c("Species", "Samples", "Frogs examined", "With signs", "Pooled %", "Median %")
+a1[, 5:6] <- round(a1[, 5:6], 1)
+knitr::kable(a1, format = "html", table.attr = 'class="methods-table"', row.names = FALSE,
+             caption = "<b>Table A1</b>. Observed visible chytrid signs by species in Wet Tropics national parks, summer 2023/24 sampling. Pooled % is the total number of amphibians with  signs divided by the total number examined; median % is the median across species-creek samples.")
+
+```             
+***            
+             
+``` {r a2-parks, echo=FALSE}
+a2 <- as.data.frame(park_summary)
+colnames(a2) <- c("Park", "Frogs examined", "With signs", "Pooled %")
+a2[, 4] <- round(a2[, 4], 1)
+knitr::kable(a2, format = "html", table.attr = 'class="methods-table"', row.names = FALSE,
+             caption = "<b>Table A2</b>: Observed visible chytrid signs by national park, combining all three species and all creeks. The number examined is the denominator for each pooled percentage.")
+
+
+```
+
+***
+```{r a3-ladder, echo=FALSE}
+res_M6_vpd_species  <- DHARMa::simulateResiduals(M6_vpd_species,  n = 1000, seed = 123)
+res_M7_visit_species <- DHARMa::simulateResiduals(M7_visit_species, n = 1000, seed = 123)
+aic_all <- AIC(M1_binomial_glm, M2_binomial_glm_predictors, M3_binomial_glmTMB_structure,
+               M4_bb_glmTMB, M5_bb_glmTMB_structure, M6_vpd_species, M7_visit_species,
+               M8_vpd_visit_species)
+a3 <- data.frame(
+  Model = c("M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"),
+  Description = c("Binomial GLM, intercept only", "Binomial GLM, fixed predictors",
+                  "Binomial GLMM, park + creek", "Beta-binomial, no structure",
+                  "Beta-binomial GLMM, park + creek", "M5 + VPD x species",
+                  "M5 + visitation x species", "M5 + both interactions (final)"),
+  df = aic_all$df,
+  AIC = round(aic_all$AIC, 1),
+  dAIC = round(aic_all$AIC - min(aic_all$AIC), 1),
+  Dispersion = round(c(
+    DHARMa::testDispersion(res_M1_binomial_glm, plot = FALSE)$statistic,
+    DHARMa::testDispersion(res_M2_binomial_glm_predictors, plot = FALSE)$statistic,
+    DHARMa::testDispersion(res_M3_binomial_glmTMB_structure, plot = FALSE)$statistic,
+    DHARMa::testDispersion(res_M4_bb_glmTMB, plot = FALSE)$statistic,
+    DHARMa::testDispersion(res_M5_bb_glmTMB_structure, plot = FALSE)$statistic,
+    DHARMa::testDispersion(res_M6_vpd_species, plot = FALSE)$statistic,
+    DHARMa::testDispersion(res_M7_visit_species, plot = FALSE)$statistic,
+    DHARMa::testDispersion(res_M8_vpd_visit_species, plot = FALSE)$statistic), 2))
+knitr::kable(a3, format = "html", table.attr = 'class="methods-table"', row.names = FALSE,
+             caption = "<b>Table A3.</b> </i> Model evaluation for associations with visible chytrid signs in three Wet Tropics amphibians: degrees of freedom, AIC, change in AIC from the best-supported model (dAIC), and DHARMa dispersion (1 = no over- or underdispersion detected). M8 was the final selected model.")
+```
+
+***
+```{r a4-lrt, echo=FALSE}
+lrt1 <- anova(M5_bb_glmTMB_structure, M6_vpd_species)
+lrt2 <- anova(M5_bb_glmTMB_structure, M7_visit_species)
+lrt3 <- anova(M7_visit_species, M8_vpd_visit_species)
+lrt4 <- anova(M6_vpd_species, M8_vpd_visit_species)
+a4 <- data.frame(
+  Test = c("VPD x species, alone (M5 vs M6)", "Visitation x species, alone (M5 vs M7)",
+           "VPD x species, given visitation (M7 vs M8)", "Visitation x species, given VPD (M6 vs M8)"),
+  `Chi-squared` = round(c(lrt1$Chisq[2], lrt2$Chisq[2], lrt3$Chisq[2], lrt4$Chisq[2]), 2),
+  df = c(lrt1$`Chi Df`[2], lrt2$`Chi Df`[2], lrt3$`Chi Df`[2], lrt4$`Chi Df`[2]),
+  p = format.pval(c(lrt1$`Pr(>Chisq)`[2], lrt2$`Pr(>Chisq)`[2], lrt3$`Pr(>Chisq)`[2], lrt4$`Pr(>Chisq)`[2]), digits = 2, eps = 0.001),
+  check.names = FALSE)
+knitr::kable(a4, format = "html", table.attr = 'class="methods-table"', row.names = FALSE,
+             caption = "<b>Table A4</b>. Likelihood-ratio tests for species-specific slope estimates for VPD × species and visitation × species, tested alone and after adjusting for the other interaction.")
+```
+***
+```{r a5-slopes, echo=FALSE}
+a5 <- as.data.frame(slopes_all)
+a5$Species <- unname(c("Litoria rheocola" = "Common mistfrog", "Litoria nannotis" = "Waterfall frog",
+                       "Rhinella marina" = "Cane toad")[as.character(a5$species)])
+a5_out <- data.frame(
+  Predictor = a5$predictor, Species = a5$Species,
+  `Slope, log-odds (95% CI)` = paste0(round(a5$slope, 2), " (", round(a5$lower, 2), " to ", round(a5$upper, 2), ")"),
+  `Odds ratio (95% CI)` = paste0(round(exp(a5$slope), 2), " (", round(exp(a5$lower), 2), " to ", round(exp(a5$upper), 2), ")"),
+  check.names = FALSE)
+knitr::kable(a5_out, format = "html", table.attr = 'class="methods-table"', row.names = FALSE,
+             caption = "<b>Table A5a</b>. Species-specific slopes from the final model (M8), on the log-odds scale with odds ratios, under 95% confidence intervals.")
+
+a5b <- rbind(
+  cbind(Predictor = "VPD per 1 kPa", as.data.frame(summary(vpd_slope_contrasts, infer = c(TRUE, TRUE)))),
+  cbind(Predictor = "Visitation per 1,000 visitors/yr", as.data.frame(summary(visit_slope_contrasts, infer = c(TRUE, TRUE)))))
+a5b_out <- data.frame(
+  Predictor = a5b$Predictor, Comparison = a5b$contrast,
+  `Difference in slope (95% CI)` = paste0(round(a5b$estimate, 2), " (", round(a5b$asymp.LCL, 2), " to ", round(a5b$asymp.UCL, 2), ")"),
+  `Adjusted p` = format.pval(a5b$p.value, digits = 2, eps = 0.001),
+  check.names = FALSE)
+knitr::kable(a5b_out, format = "html", table.attr = 'class="methods-table"', row.names = FALSE,
+             caption = "<b>Table A5b</b>. Species-specific slopes from the final model (M8), on the log-odds scale as odds ratios with 95% confidence intervals.")
+```
+***
+```{r a6-held, echo=FALSE}
+knitr::kable(prediction_table, format = "html", table.attr = 'class="methods-table"', row.names = FALSE,
+             caption = "<b>Table A6</b>. Covariate values held at constant at their means when generating the prediction figures.")
+```
+
+***
+```{r a7-held, echo=FALSE}
+knitr::kable(prediction_table, format = "html", table.attr = 'class="methods-table"', row.names = FALSE,
+             caption = "<b>Table A7</b>. Covariate values held constant in the prediction figures.")
+```
